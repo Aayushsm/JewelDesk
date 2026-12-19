@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block title %}Inventory{% endblock %}
+{% block page_title %}Inventory Management{% endblock %}
+
+{% block content %}
+<div class="kpi-grid mb-20">
+  <div class="kpi-card kpi-emerald"><div class="kpi-label">Available Items</div><div class="kpi-value">{{ summary.total_items }}</div><div class="kpi-meta">Ready for billing</div></div>
+  <div class="kpi-card kpi-gold"><div class="kpi-label">Gold Stock (Net Wt)</div><div class="kpi-value">{{ summary.gold_net_mg | wt }} g</div><div class="kpi-meta">Available weight</div></div>
+  <div class="kpi-card kpi-gold"><div class="kpi-label">Silver Stock (Net Wt)</div><div class="kpi-value">{{ summary.silver_net_mg | wt }} g</div><div class="kpi-meta">Available weight</div></div>
+  <div class="kpi-card"><div class="kpi-label">Sold SKUs</div><div class="kpi-value">{{ summary.sold_skus }}</div><div class="kpi-meta">Out of stock tags</div></div>
+</div>
+
+<div class="card mb-20">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Stock Items</h2>
+      <p class="card-subtitle">Inventory is optional — you can also bill manually without selecting a stock tag.</p>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="openAddStock()">
+      <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-plus"/></svg>
+      <span>Add Jewellery Stock</span>
+    </button>
+  </div>
+
+  <form class="filter-bar" method="get" action="{{ url_for('inventory.index') }}">
+    <div class="field field-grow">
+      <label>Search Tag / Product / HUID</label>
+      <input name="q" value="{{ filters.q }}" placeholder="e.g. G-101, Ring, HUID">
+    </div>
+    <div class="field">
+      <label>Metal</label>
+      <select name="metal">
+        <option value="">All Metals</option>
+        <option value="Gold" {% if filters.metal == 'Gold' %}selected{% endif %}>Gold</option>
+        <option value="Silver" {% if filters.metal == 'Silver' %}selected{% endif %}>Silver</option>
+        <option value="Other" {% if filters.metal == 'Other' %}selected{% endif %}>Other</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="available" {% if filters.status == 'available' %}selected{% endif %}>Available</option>
+        <option value="sold" {% if filters.status == 'sold' %}selected{% endif %}>Sold</option>
+        <option value="all" {% if filters.status == 'all' %}selected{% endif %}>All Active</option>
+        <option value="archived" {% if filters.status == 'archived' %}selected{% endif %}>Archived</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-outline">Filter</button>
+  </form>
+
+  {% if items %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tag No</th>
+          <th>Product</th>
+          <th>Metal / Purity</th>
+          <th class="num">Gross / Net (g)</th>
+          <th class="num">Qty (Avail)</th>
+          <th>HUID</th>
+          <th>Status</th>
+          <th class="center">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in items %}
+        <tr>
+          <td class="fw-700">{{ it.tag_number }}</td>
+          <td>
+            {{ it.product_name }}
+            <div class="muted" style="font-size:11.5px;">{{ it.category }}{% if it.supplier_name %} &middot; {{ it.supplier_name }}{% endif %}</div>
+          </td>
+          <td>{{ it.metal_type }} {{ it.purity }}</td>
+          <td class="num">{{ it.gross_weight_mg | wt }} / <strong>{{ it.net_weight_mg | wt }}</strong></td>
+          <td class="num">{{ it.quantity }} (<strong>{{ it.available_quantity }}</strong>)</td>
+          <td>{{ it.huid or '—' }}</td>
+          <td><span class="badge badge-{{ 'available' if it.status == 'available' else ('sold' if it.status == 'sold' else 'neutral') }}">{{ it.status.title() }}</span></td>
+          <td class="center" style="white-space:nowrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick='openEditStock({{ it | tojson }})'>Edit</button>
+            {% if it.status != 'archived' %}
+            <form method="post" action="{{ url_for('inventory.archive', item_id=it.id) }}" style="display:inline;" data-confirm="Archive tag {{ it.tag_number }}?">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-outline btn-sm">Archive</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-inventory"/></svg>
+    <h4>No Stock Items Found</h4>
+    <p>Add tagged jewellery pieces to quickly load them during billing and prevent double selling.</p>
+    <button type="button" class="btn btn-primary" onclick="openAddStock()">Add Stock Item</button>
+  </div>
+  {% endif %}
+</div>
+
+<div class="grid-2 mb-20">
+  <div class="card">
+    <div class="card-header"><h3 class="card-title">Category-wise Available Stock</h3></div>
+    {% if summary.by_category %}
+    <div class="table-wrap"><table><thead><tr><th>Category</th><th>Metal</th><th class="num">Qty</th><th class="num">Net Wt (g)</th></tr></thead><tbody>
+      {% for r in summary.by_category %}<tr><td>{{ r.category }}</td><td>{{ r.metal_type }}</td><td class="num">{{ r.qty }}</td><td class="num">{{ r.net_mg | wt }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-state"><p>No available stock yet.</p></div>{% endif %}
+  </div>
+  <div class="card">
+    <div class="card-header"><h3 class="card-title">Purity-wise Available Stock</h3></div>
+    {% if summary.by_purity %}
+    <div class="table-wrap"><table><thead><tr><th>Metal</th><th>Purity</th><th class="num">Qty</th><th class="num">Net Wt (g)</th></tr></thead><tbody>
+      {% for r in summary.by_purity %}<tr><td>{{ r.metal_type }}</td><td>{{ r.purity }}</td><td class="num">{{ r.qty }}</td><td class="num">{{ r.net_mg | wt }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-state"><p>No available stock yet.</p></div>{% endif %}
+  </div>
+</div>
+
+{% if movements %}
+<div class="card">
+  <div class="card-header"><h3 class="card-title">Recent Stock Movements</h3></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Date &amp; Time</th><th>Tag</th><th>Type</th><th class="num">Qty Change</th><th>Reason</th></tr></thead>
+      <tbody>
+        {% for mv in movements %}
+        <tr>
+          <td>{{ mv.created_at | dt_in }}</td>
+          <td class="fw-600">{{ mv.tag_number }}</td>
+          <td><span class="badge badge-neutral">{{ mv.movement_type.replace('_',' ').title() }}</span></td>
+          <td class="num fw-600 {{ 'text-danger' if mv.quantity_change < 0 else 'text-success' }}">{{ '+' if mv.quantity_change > 0 else '' }}{{ mv.quantity_change }}</td>
+          <td class="muted">{{ mv.reason }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Stock Add/Edit Modal -->
+<div class="modal-backdrop" id="stockModal">
+  <div class="modal modal-lg">
+    <div class="modal-head">
+      <h3 id="stockModalTitle">Add Jewellery Stock</h3>
+      <button type="button" class="toast-close" onclick="JewelDesk.closeModal('stockModal')" style="font-size:20px;">&times;</button>
+    </div>
+    <form method="post" action="{{ url_for('inventory.save') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="item_id" id="stId" value="">
+      <div class="modal-body">
+        <div class="form-grid-3">
+          <div class="field"><label>Unique Tag Number *</label><input name="tag_number" id="stTag" required placeholder="e.g. G-22K-001"></div>
+          <div class="field span-2"><label>Product Name *</label><input name="product_name" id="stName" required placeholder="e.g. Temple Gold Necklace"></div>
+          <div class="field"><label>Category</label><select name="category" id="stCat">{% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Metal Type</label><select name="metal_type" id="stMetal"><option value="Gold">Gold</option><option value="Silver">Silver</option><option value="Other">Other</option></select></div>
+          <div class="field"><label>Purity</label><select name="purity" id="stPurity">{% for m, p, bps in purities %}<option value="{{ p }}" data-metal="{{ m }}">{{ p }} ({{ m }})</option>{% endfor %}</select></div>
+          <div class="field"><label>Gross Weight (g) *</label><input type="number" step="0.001" min="0" name="gross_weight" id="stGross" required></div>
+          <div class="field"><label>Stone Weight (g)</label><input type="number" step="0.001" min="0" name="stone_weight" id="stStone" value="0"></div>
+          <div class="field"><label>Other Deduction (g)</label><input type="number" step="0.001" min="0" name="other_deduction" id="stOtherDed" value="0"></div>
+          <div class="field"><label>Total Quantity</label><input type="number" min="1" name="quantity" id="stQty" value="1"></div>
+          <div class="field"><label>Available Qty (on edit)</label><input type="number" min="0" name="available_quantity" id="stAvailQty" value="1"></div>
+          <div class="field"><label>Purchase Cost (₹, optional)</label><input type="number" step="0.01" min="0" name="purchase_cost" id="stCost" value="0"></div>
+          <div class="field"><label>Default Making Type</label><select name="default_making_type" id="stMkType"><option value="per_gram">Per Gram</option><option value="fixed">Fixed</option><option value="percent">Percent</option><option value="per_piece">Per Piece</option></select></div>
+          <div class="field"><label>Default Making Value</label><input type="number" step="0.01" min="0" name="default_making_value" id="stMkVal" value="0"></div>
+          <div class="field"><label>Default Wastage (%)</label><input type="number" step="0.01" min="0" name="default_wastage_percent" id="stWastage" value="0"></div>
+          <div class="field"><label>Default Stone Charge (₹)</label><input type="number" step="0.01" min="0" name="default_stone_charge" id="stStoneChg" value="0"></div>
+          <div class="field"><label>HSN Code</label><input name="hsn_code" id="stHsn" value="7113"></div>
+          <div class="field"><label>HUID (Optional)</label><input name="huid" id="stHuid"></div>
+          <div class="field span-2"><label>Supplier Name (Optional)</label><input name="supplier_name" id="stSupplier"></div>
+          <div class="field"><label>Notes</label><input name="notes" id="stNotes"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" onclick="JewelDesk.closeModal('stockModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Stock Item</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function filterStockPurity(preferred) {
+    const metal = document.getElementById("stMetal").value;
+    const sel = document.getElementById("stPurity");
+    const opts = Array.from(sel.options);
+    const hasMatch = opts.some((o) => o.dataset.metal === metal);
+    let first = null;
+    opts.forEach((o) => {
+      const show = !hasMatch || o.dataset.metal === metal;
+      o.hidden = !show;
+      if (show && !first) first = o;
+    });
+    if (preferred && opts.some((o) => o.value === preferred && !o.hidden)) {
+      sel.value = preferred;
+    } else if (first && sel.selectedOptions[0] && sel.selectedOptions[0].hidden) {
+      sel.value = first.value;
+    }
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    const stMetal = document.getElementById("stMetal");
+    if (stMetal) {
+      stMetal.addEventListener("change", () => {
+        filterStockPurity();
+        if (!document.getElementById("stId").value) {
+          document.getElementById("stHsn").value = stMetal.value === "Silver" ? "7114" : "7113";
+        }
+      });
+    }
+  });
+  function openAddStock() {
+    document.getElementById("stockModalTitle").textContent = "Add Jewellery Stock";
+    document.getElementById("stId").value = "";
+    document.getElementById("stTag").value = "";
+    document.getElementById("stName").value = "";
+    document.getElementById("stMetal").value = "Gold";
+    filterStockPurity("22K");
+    document.getElementById("stGross").value = "";
+    document.getElementById("stStone").value = "0";
+    document.getElementById("stOtherDed").value = "0";
+    document.getElementById("stQty").value = "1";
+    document.getElementById("stAvailQty").value = "1";
+    document.getElementById("stAvailQty").disabled = true;
+    document.getElementById("stCost").value = "0";
+    document.getElementById("stMkVal").value = "0";
+    document.getElementById("stWastage").value = "0";
+    document.getElementById("stStoneChg").value = "0";
+    document.getElementById("stHsn").value = "7113";
+    document.getElementById("stHuid").value = "";
+    document.getElementById("stSupplier").value = "";
+    document.getElementById("stNotes").value = "";
+    JewelDesk.openModal("stockModal");
+  }
+  function openEditStock(it) {
+    document.getElementById("stockModalTitle").textContent = "Edit Stock — " + it.tag_number;
+    document.getElementById("stId").value = it.id;
+    document.getElementById("stTag").value = it.tag_number;
+    document.getElementById("stName").value = it.product_name;
+    document.getElementById("stCat").value = it.category;
+    document.getElementById("stMetal").value = it.metal_type;
+    filterStockPurity(it.purity);
+    document.getElementById("stGross").value = (it.gross_weight_mg / 1000).toFixed(3);
+    document.getElementById("stStone").value = (it.stone_weight_mg / 1000).toFixed(3);
+    document.getElementById("stOtherDed").value = (it.other_deduction_mg / 1000).toFixed(3);
+    document.getElementById("stQty").value = it.quantity;
+    document.getElementById("stAvailQty").disabled = false;
+    document.getElementById("stAvailQty").value = it.available_quantity;
+    document.getElementById("stCost").value = (it.purchase_cost_paise / 100).toFixed(2);
+    document.getElementById("stMkType").value = it.default_making_type;
+    document.getElementById("stMkVal").value = (it.default_making_value_paise / 100).toFixed(2);
+    document.getElementById("stWastage").value = (it.default_wastage_bps / 100).toFixed(2);
+    document.getElementById("stStoneChg").value = (it.default_stone_charge_paise / 100).toFixed(2);
+    document.getElementById("stHsn").value = it.hsn_code;
+    document.getElementById("stHuid").value = it.huid || "";
+    document.getElementById("stSupplier").value = it.supplier_name || "";
+    document.getElementById("stNotes").value = it.notes || "";
+    JewelDesk.openModal("stockModal");
+  }
+</script>
+{% endblock %}

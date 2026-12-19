@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+{% if rate_outdated %}
+<div class="banner banner-warning">
+  <div class="banner-msg">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-alert"/></svg>
+    <span><strong>Metal Rate Reminder:</strong> {{ outdated_msg }} Update rates before billing for accuracy.</span>
+  </div>
+  <a href="{{ url_for('rates.index') }}" class="btn btn-gold btn-sm">Update Metal Rates</a>
+</div>
+{% endif %}
+
+<div class="card card-pad mb-20" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px;">
+  <div>
+    <h2 style="margin:0; font-family:var(--font-serif); font-size:19px; color:var(--emerald);">Quick Actions</h2>
+    <p class="muted" style="margin:2px 0 0; font-size:13px;">Press <strong>F2</strong> anytime to start a new bill.{% if metrics.drafts_count %} You have <strong>{{ metrics.drafts_count }}</strong> saved draft bill{{ 's' if metrics.drafts_count != 1 }}.{% endif %}</p>
+  </div>
+  <div class="btn-group">
+    <a href="{{ url_for('billing.index') }}" class="btn btn-primary btn-lg">
+      <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-bill"/></svg>
+      <span>New Bill</span>
+    </a>
+    <a href="{{ url_for('rates.index') }}" class="btn btn-gold">
+      <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-rates"/></svg>
+      <span>Update Metal Rates</span>
+    </a>
+    <a href="{{ url_for('customers.index') }}" class="btn btn-outline">Add Customer</a>
+    <a href="{{ url_for('payments.index') }}" class="btn btn-outline">Record Payment</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card kpi-emerald">
+    <div class="kpi-label"><span>Today's Sales</span></div>
+    <div class="kpi-value">{{ metrics.today_sales_paise | inr }}</div>
+    <div class="kpi-meta">{{ metrics.today_invoices }} invoice{{ 's' if metrics.today_invoices != 1 }} today</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Today's Invoices</span></div>
+    <div class="kpi-value">{{ metrics.today_invoices }}</div>
+    <div class="kpi-meta">Finalized bills today</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Today's Amount Received</span></div>
+    <div class="kpi-value">{{ metrics.today_received_paise | inr }}</div>
+    <div class="kpi-meta">All payment methods</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Total Outstanding</span></div>
+    <div class="kpi-value {{ 'text-danger' if metrics.outstanding_paise > 0 }}">{{ metrics.outstanding_paise | inr }}</div>
+    <div class="kpi-meta">{{ metrics.outstanding_count }} pending invoice{{ 's' if metrics.outstanding_count != 1 }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Monthly Sales</span></div>
+    <div class="kpi-value">{{ metrics.monthly_sales_paise | inr }}</div>
+    <div class="kpi-meta">{{ metrics.monthly_invoices }} invoice{{ 's' if metrics.monthly_invoices != 1 }} this month</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Total Customers</span></div>
+    <div class="kpi-value">{{ metrics.total_customers }}</div>
+    <div class="kpi-meta">Active customer records</div>
+  </div>
+  <div class="kpi-card kpi-gold">
+    <div class="kpi-label"><span>Gold Rate {% if gold_rate %}({{ gold_rate.purity }}){% endif %}</span></div>
+    <div class="kpi-value">{% if gold_rate %}{{ gold_rate.rate_paise_per_gram | inr }}/g{% else %}Not Set{% endif %}</div>
+    <div class="kpi-meta">{% if gold_rate %}Updated {{ gold_rate.effective_date | date_in }}{% else %}<a href="{{ url_for('rates.index') }}">Set daily rate</a>{% endif %}</div>
+  </div>
+  <div class="kpi-card kpi-gold">
+    <div class="kpi-label"><span>Silver Rate {% if silver_rate %}({{ silver_rate.purity }}){% endif %}</span></div>
+    <div class="kpi-value">{% if silver_rate %}{{ silver_rate.rate_paise_per_gram | inr }}/g{% else %}Not Set{% endif %}</div>
+    <div class="kpi-meta">{% if silver_rate %}Updated {{ silver_rate.effective_date | date_in }}{% else %}<a href="{{ url_for('rates.index') }}">Set daily rate</a>{% endif %}</div>
+  </div>
+</div>
+
+<div class="grid-main-side mb-20">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Last 7 Days Sales</h3>
+        <p class="card-subtitle">Finalized invoice totals (excluding cancelled bills)</p>
+      </div>
+      <a href="{{ url_for('reports.index', type='weekly') }}" class="btn btn-outline btn-sm">View Report</a>
+    </div>
+    <div class="card-pad">
+      <div class="chart-box" id="sales7dChart"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Pending Payment Reminders</h3>
+      <a href="{{ url_for('payments.index') }}" class="btn btn-outline btn-sm">Collect</a>
+    </div>
+    {% if pending_reminders %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Customer / Invoice</th><th class="num">Due</th></tr>
+        </thead>
+        <tbody>
+          {% for inv in pending_reminders %}
+          <tr>
+            <td>
+              <div class="fw-600">{{ inv.customer_name }}</div>
+              <div class="muted" style="font-size:12px;">{{ inv.invoice_number }} &middot; {{ inv.invoice_date | date_in }}</div>
+            </td>
+            <td class="num fw-700 text-danger">
+              <div>{{ inv.balance_due_paise | inr }}</div>
+              <a href="{{ url_for('payments.index', invoice_id=inv.id) }}" style="font-size:11.5px; font-weight:600;">Record</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-check"/></svg>
+      <h4>All Caught Up</h4>
+      <p>No pending payment balances right now.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h3 class="card-title">Recent Transactions</h3>
+    <a href="{{ url_for('invoices.index') }}" class="btn btn-outline btn-sm">All Invoices</a>
+  </div>
+  {% if recent_invoices %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Invoice No</th>
+          <th>Date</th>
+          <th>Customer</th>
+          <th class="num">Invoice Total</th>
+          <th class="num">Payable</th>
+          <th class="num">Balance</th>
+          <th>Status</th>
+          <th class="center">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inv in recent_invoices %}
+        <tr>
+          <td class="fw-600">{{ inv.invoice_number }}</td>
+          <td>{{ inv.invoice_date | date_in }}</td>
+          <td>
+            {{ inv.customer_name }}
+            {% if inv.customer_mobile %}<div class="muted" style="font-size:12px;">{{ inv.customer_mobile }}</div>{% endif %}
+          </td>
+          <td class="num">{{ inv.total_invoice_paise | inr }}</td>
+          <td class="num fw-600">{{ inv.final_payable_paise | inr }}</td>
+          <td class="num {{ 'text-danger fw-600' if inv.balance_due_paise > 0 }}">{{ inv.balance_due_paise | inr }}</td>
+          <td>
+            {% if inv.status == 'cancelled' %}
+              <span class="badge badge-cancelled">Cancelled</span>
+            {% elif inv.payment_status == 'paid' %}
+              <span class="badge badge-paid">Paid</span>
+            {% elif inv.payment_status == 'partially_paid' %}
+              <span class="badge badge-partial">Partially Paid</span>
+            {% else %}
+              <span class="badge badge-unpaid">Unpaid</span>
+            {% endif %}
+          </td>
+          <td class="center">
+            <a href="{{ url_for('invoices.print_invoice', invoice_id=inv.id) }}" class="btn btn-outline btn-sm">View / Print</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-invoices"/></svg>
+    <h4>No Invoices Yet</h4>
+    <p>Create your first jewellery bill to see live sales, charts, and transaction history here.</p>
+    <a href="{{ url_for('billing.index') }}" class="btn btn-primary">Create First Bill</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script>
+  const SALES_7D = {{ sales_7d | tojson }};
+  document.addEventListener("DOMContentLoaded", () => {
+    window.renderSalesChart("sales7dChart", SALES_7D);
+  });
+</script>
+{% endblock %}

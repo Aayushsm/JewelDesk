@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}Business Reports{% endblock %}
+
+{% block content %}
+<div class="tab-pills">
+  {% for key, title in report_titles.items() %}
+    <a href="{{ url_for('reports.index', type=key, start=report.start_date, end=report.end_date) }}"
+       class="tab-pill {% if report.type == key %}active{% endif %}">{{ title.replace(' Report', '') }}</a>
+  {% endfor %}
+</div>
+
+<div class="card mb-20">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">{{ report.title }}</h2>
+      <p class="card-subtitle">
+        Period: {{ report.start_date | date_in }} to {{ report.end_date | date_in }}
+        &middot; Sales figures exclude cancelled invoices. Actual sales and payment collections are tracked separately.
+      </p>
+    </div>
+    <div class="btn-group">
+      <a href="{{ url_for('reports.export_csv', type=report.type, start=report.start_date, end=report.end_date) }}" class="btn btn-outline btn-sm">
+        <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-download"/></svg>
+        <span>Export CSV</span>
+      </a>
+      <a href="{{ url_for('reports.print_report', type=report.type, start=report.start_date, end=report.end_date) }}" class="btn btn-primary btn-sm">
+        <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-print"/></svg>
+        <span>Print / Save PDF</span>
+      </a>
+    </div>
+  </div>
+
+  {% if report.type not in ('outstanding', 'inventory') %}
+  <form class="filter-bar" method="get" action="{{ url_for('reports.index') }}">
+    <input type="hidden" name="type" value="{{ 'custom' if report.type in ('daily','weekly','monthly') else report.type }}">
+    <div class="field"><label>From Date</label><input type="date" name="start" value="{{ report.start_date }}"></div>
+    <div class="field"><label>To Date</label><input type="date" name="end" value="{{ report.end_date }}"></div>
+    <button type="submit" class="btn btn-outline">Apply Range</button>
+  </form>
+  {% endif %}
+
+  <div class="card-pad">
+    {% if report.type == 'inventory' and report.inventory_summary %}
+    <div class="kpi-grid mb-16">
+      <div class="kpi-card kpi-emerald"><div class="kpi-label">Available Items</div><div class="kpi-value">{{ report.inventory_summary.total_items }}</div><div class="kpi-meta">Ready for sale</div></div>
+      <div class="kpi-card kpi-gold"><div class="kpi-label">Gold Stock (Net Wt)</div><div class="kpi-value">{{ report.inventory_summary.gold_net_mg | wt }} g</div></div>
+      <div class="kpi-card kpi-gold"><div class="kpi-label">Silver Stock (Net Wt)</div><div class="kpi-value">{{ report.inventory_summary.silver_net_mg | wt }} g</div></div>
+      <div class="kpi-card"><div class="kpi-label">Sold SKUs</div><div class="kpi-value">{{ report.inventory_summary.sold_skus }}</div></div>
+    </div>
+    {% elif report.type == 'outstanding' and report.outstanding_summary %}
+    <div class="kpi-grid mb-16">
+      <div class="kpi-card"><div class="kpi-label">Pending Invoices</div><div class="kpi-value">{{ report.outstanding_summary.count }}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Total Payable</div><div class="kpi-value">{{ report.outstanding_summary.total_payable_paise | inr }}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Total Paid</div><div class="kpi-value text-success">{{ report.outstanding_summary.total_paid_paise | inr }}</div></div>
+      <div class="kpi-card kpi-emerald"><div class="kpi-label">Total Outstanding</div><div class="kpi-value">{{ report.outstanding_summary.total_due_paise | inr }}</div></div>
+    </div>
+    {% else %}
+    <div class="kpi-grid mb-16">
+      <div class="kpi-card kpi-emerald">
+        <div class="kpi-label">Actual Sales (Active)</div>
+        <div class="kpi-value">{{ report.summary.total_sales_paise | inr }}</div>
+        <div class="kpi-meta">{{ report.summary.invoice_count }} finalized invoice{{ 's' if report.summary.invoice_count != 1 }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Payments Collected</div>
+        <div class="kpi-value text-success">{{ report.summary.collected_paise | inr }}</div>
+        <div class="kpi-meta">{{ report.summary.payment_count }} receipt{{ 's' if report.summary.payment_count != 1 }} in period</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">GST Collected</div>
+        <div class="kpi-value">{{ report.summary.total_tax_paise | inr }}</div>
+        <div class="kpi-meta">Taxable: {{ report.summary.taxable_paise | inr }}</div>
+      </div>
+      <div class="kpi-card kpi-gold">
+        <div class="kpi-label">Exchange Credits</div>
+        <div class="kpi-value">{{ report.summary.exchange_credit_paise | inr }}</div>
+        <div class="kpi-meta">{{ report.summary.cancelled_count }} cancelled excluded</div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if report.rows %}
+    <div class="table-wrap">
+      {% if report.type in ('daily', 'weekly', 'monthly', 'custom') %}
+      <table>
+        <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="num">Taxable</th><th class="num">Tax</th><th class="num">Invoice Total</th><th class="num">Exchange</th><th class="num">Due</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr>
+            <td class="fw-600"><a href="{{ url_for('invoices.print_invoice', invoice_id=r.id) }}">{{ r.invoice_number }}</a></td>
+            <td>{{ r.invoice_date | date_in }}</td>
+            <td>{{ r.customer_name }}</td>
+            <td class="num">{{ r.taxable_amount_paise | inr }}</td>
+            <td class="num">{{ r.total_tax_paise | inr }}</td>
+            <td class="num fw-600">{{ r.total_invoice_paise | inr }}</td>
+            <td class="num">{{ r.exchange_credit_paise | inr }}</td>
+            <td class="num {{ 'text-danger fw-600' if r.balance_due_paise > 0 }}">{{ r.balance_due_paise | inr }}</td>
+            <td><span class="badge badge-{{ 'paid' if r.payment_status == 'paid' else ('partial' if r.payment_status == 'partially_paid' else 'unpaid') }}">{{ r.payment_status.replace('_',' ').title() }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif report.type in ('gold', 'silver') %}
+      <table>
+        <thead><tr><th>Date</th><th>Invoice</th><th>Product</th><th>Purity</th><th class="num">Gross (g)</th><th class="num">Net (g)</th><th class="num">Rate/g</th><th class="num">Making</th><th class="num">Line Total</th></tr></thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr>
+            <td>{{ r.invoice_date | date_in }}</td><td>{{ r.invoice_number }}</td><td>{{ r.product_name }}</td><td>{{ r.purity }}</td>
+            <td class="num">{{ r.gross_weight_mg | wt }}</td><td class="num fw-600">{{ r.net_weight_mg | wt }}</td>
+            <td class="num">{{ r.rate_paise_per_gram | inr }}</td><td class="num">{{ r.making_amount_paise | inr }}</td>
+            <td class="num fw-700">{{ r.line_total_paise | inr }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif report.type == 'gst' %}
+      <table>
+        <thead><tr><th>Tax Mode</th><th>Rates</th><th class="num">Invoices</th><th class="num">Taxable</th><th class="num">CGST</th><th class="num">SGST</th><th class="num">IGST</th><th class="num">Total Tax</th></tr></thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr>
+            <td class="fw-600">{{ r.tax_mode.title() }}</td>
+            <td>{% if r.tax_mode == 'intra' %}CGST {{ r.cgst_bps|bps }}% + SGST {{ r.sgst_bps|bps }}%{% elif r.tax_mode == 'inter' %}IGST {{ r.igst_bps|bps }}%{% else %}Exempt{% endif %}</td>
+            <td class="num">{{ r.invoice_count }}</td><td class="num">{{ r.taxable_paise | inr }}</td>
+            <td class="num">{{ r.cgst_paise | inr }}</td><td class="num">{{ r.sgst_paise | inr }}</td><td class="num">{{ r.igst_paise | inr }}</td>
+            <td class="num fw-700">{{ r.total_tax_paise | inr }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif report.type == 'payments' %}
+      <table>
+        <thead><tr><th>Payment Method</th><th class="num">Transactions</th><th class="num">Total Collected</th></tr></thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr><td class="fw-600">{{ r.payment_method }}</td><td class="num">{{ r.tx_count }}</td><td class="num fw-700">{{ r.total_paise | inr }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif report.type == 'outstanding' %}
+      <table>
+        <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Mobile</th><th class="num">Payable</th><th class="num">Paid</th><th class="num">Balance Due</th></tr></thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr>
+            <td class="fw-600">{{ r.invoice_number }}</td><td>{{ r.invoice_date | date_in }}</td>
+            <td>{{ r.customer_name }}</td><td>{{ r.customer_mobile or '—' }}</td>
+            <td class="num">{{ r.final_payable_paise | inr }}</td><td class="num">{{ r.amount_paid_paise | inr }}</td>
+            <td class="num fw-700 text-danger">{{ r.balance_due_paise | inr }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif report.type == 'customers' %}
+      <table>
+        <thead><tr><th>Customer</th><th>Mobile</th><th class="num">Bills</th><th class="num">Total Purchases</th><th class="num">Exchange</th><th class="num">Paid</th><th class="num">Due</th><th>Last Purchase</th></tr></thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr>
+            <td class="fw-600">{{ r.customer_name }}</td><td>{{ r.customer_mobile or '—' }}</td><td class="num">{{ r.invoice_count }}</td>
+            <td class="num fw-600">{{ r.total_purchase_paise | inr }}</td><td class="num">{{ r.exchange_credit_paise | inr }}</td>
+            <td class="num">{{ r.paid_paise | inr }}</td><td class="num {{ 'text-danger fw-600' if r.balance_due_paise > 0 }}">{{ r.balance_due_paise | inr }}</td>
+            <td>{{ r.last_date | date_in }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif report.type == 'exchanges' %}
+      <table>
+        <thead><tr><th>Date</th><th>Invoice</th><th>Customer</th><th>Metal / Item</th><th class="num">Net (g)</th><th class="num">Purity %</th><th class="num">Fine (g)</th><th class="num">Value</th></tr></thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr>
+            <td>{{ r.exchange_date | date_in }}</td><td>{{ r.invoice_number }}</td><td>{{ r.customer_name }}</td>
+            <td>{{ r.metal_type }} — {{ r.description }}</td><td class="num">{{ r.net_weight_mg | wt }}</td>
+            <td class="num">{{ r.tested_purity_bps | bps }}%</td><td class="num">{{ r.fine_weight_mg | wt }}</td>
+            <td class="num fw-700">{{ r.final_value_paise | inr }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif report.type == 'inventory' %}
+      <table>
+        <thead><tr><th>Tag</th><th>Product</th><th>Category</th><th>Metal / Purity</th><th class="num">Gross (g)</th><th class="num">Net (g)</th><th class="num">Avail Qty</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr>
+            <td class="fw-600">{{ r.tag_number }}</td><td>{{ r.product_name }}</td><td>{{ r.category }}</td>
+            <td>{{ r.metal_type }} {{ r.purity }}</td><td class="num">{{ r.gross_weight_mg | wt }}</td>
+            <td class="num fw-600">{{ r.net_weight_mg | wt }}</td><td class="num">{{ r.available_quantity }}</td>
+            <td><span class="badge badge-{{ 'available' if r.status == 'available' else 'sold' }}">{{ r.status.title() }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <h4>No Data for This Selection</h4>
+      <p>No matching records were found for the chosen report and date range.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

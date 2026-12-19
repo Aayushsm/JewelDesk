@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Backup & Restore{% endblock %}
+{% block page_title %}Backup &amp; Restore{% endblock %}
+
+{% block content %}
+<div class="kpi-grid mb-20" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+  <div class="kpi-card kpi-emerald">
+    <div class="kpi-label">Last Successful Backup</div>
+    <div class="kpi-value" style="font-size:18px;">
+      {% if last_success %}{{ last_success.created_at | dt_in }}{% else %}None Yet{% endif %}
+    </div>
+    <div class="kpi-meta">{% if last_success %}{{ last_success.backup_type.replace('_',' ').title() }}{% else %}Create your first backup now{% endif %}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Automatic Daily Backup</div>
+    <div class="kpi-value" style="font-size:20px;">{{ 'Enabled' if auto_enabled else 'Disabled' }}</div>
+    <div class="kpi-meta"><a href="{{ url_for('settings.index') }}">Change in Settings</a></div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Backups Logged</div>
+    <div class="kpi-value">{{ logs | length }}</div>
+    <div class="kpi-meta" style="word-break:break-all;">{{ backup_dir }}</div>
+  </div>
+</div>
+
+<div class="grid-2 mb-20">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Create Manual Backup</h2></div>
+    <form method="post" action="{{ url_for('backup.create') }}" class="card-pad stack-md">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <p class="muted" style="margin:0;">Uses SQLite's safe online backup API and runs an integrity check before saving.</p>
+      <div class="field">
+        <label for="backupNote">Backup Label / Note (Optional)</label>
+        <input id="backupNote" name="notes" placeholder="e.g. End of day closing backup">
+      </div>
+      <button type="submit" class="btn btn-primary">
+        <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-backup"/></svg>
+        <span>Create Backup Now</span>
+      </button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Restore from Backup File</h2></div>
+    <form method="post" action="{{ url_for('backup.restore') }}" enctype="multipart/form-data" class="card-pad stack-md"
+          data-confirm="Restoring will replace current live data with the selected backup (a safety backup will be created first). Continue?">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label for="backupFile">Upload a JewelDesk `.db` Backup File</label>
+        <input type="file" id="backupFile" name="backup_file" accept=".db,.sqlite,.sqlite3" required>
+      </div>
+      <label class="check-row" style="font-size:12.5px; color:var(--danger);">
+        <input type="checkbox" name="confirm_restore" value="yes" required>
+        <span>I understand that restoring replaces current data. A safety backup of today's database will be created automatically first.</span>
+      </label>
+      <button type="submit" class="btn btn-danger">Validate &amp; Restore Database</button>
+    </form>
+  </div>
+</div>
+
+<div class="banner banner-info mb-20">
+  <div class="banner-msg">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-shield"/></svg>
+    <span><strong>Pen Drive / External Hard Disk Tip:</strong> Once a week, click <strong>Download</strong> on your latest backup below and copy the <code>.db</code> file onto a USB pen drive or external hard disk kept safely away from the shop computer.</span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Backup History</h2></div>
+  {% if logs %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Date &amp; Time</th><th>Filename</th><th>Type</th><th class="num">Size</th><th>Notes</th><th class="center">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for b in logs %}
+        <tr>
+          <td>{{ b.created_at | dt_in }}</td>
+          <td class="fw-600" style="word-break:break-all;">{{ b.filename }}</td>
+          <td><span class="badge badge-{{ 'gold' if b.backup_type == 'manual' else ('warning' if b.backup_type == 'pre_restore' else 'success') }}">{{ b.backup_type.replace('_',' ').title() }}</span></td>
+          <td class="num">{{ '%.1f' % (b.size_bytes / 1024) }} KB</td>
+          <td class="muted">{{ b.notes }}</td>
+          <td class="center" style="white-space:nowrap;">
+            {% if b.file_exists %}
+              <a href="{{ url_for('backup.download', backup_id=b.id) }}" class="btn btn-outline btn-sm">Download</a>
+              <form method="post" action="{{ url_for('backup.restore') }}" style="display:inline;"
+                    data-confirm="Restore database from {{ b.filename }}? A safety backup of current data will be saved first.">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="backup_id" value="{{ b.id }}">
+                <input type="hidden" name="confirm_restore" value="yes">
+                <button type="submit" class="btn btn-danger-outline btn-sm">Restore</button>
+              </form>
+            {% else %}
+              <span class="muted" style="font-size:12px;">File moved</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <h4>No Backups Created Yet</h4>
+    <p>Click "Create Backup Now" above to save your first verified database backup.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

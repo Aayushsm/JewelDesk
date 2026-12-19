@@ -1,0 +1,242 @@
+/* ==========================================================
+   JewelDesk — Clean A4 Print & Save-as-PDF Stylesheet
+   ========================================================== */
+
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 11.5px;
+  line-height: 1.42;
+  color: #1F2326;
+  background: #EFECE6;
+}
+
+.print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #12372A;
+  color: #fff;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.print-toolbar-title { font-weight: 600; font-size: 14px; }
+.print-toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tbtn {
+  padding: 7px 14px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid rgba(255,255,255,0.28);
+  background: transparent;
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tbtn-gold { background: #C6A15B; color: #0B241B; border-color: #C6A15B; }
+
+.sheet {
+  width: 210mm;
+  min-height: 277mm;
+  margin: 18px auto;
+  background: #fff;
+  padding: 11mm 12mm;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+}
+
+.inv-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  border-bottom: 2px solid #12372A;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+.inv-shop { display: flex; gap: 12px; align-items: flex-start; }
+.inv-logo { width: 54px; height: 54px; object-fit: contain; border: 1px solid #DDD; border-radius: 6px; padding: 2px; }
+.inv-shop h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 20px;
+  color: #12372A;
+  letter-spacing: 0.2px;
+}
+.inv-tagline { font-size: 10.5px; color: #8A6A2B; font-weight: 600; letter-spacing: 0.5px; margin-bottom: 3px; }
+.inv-shop-meta { font-size: 10.5px; color: #444; }
+.inv-badge-box { text-align: right; min-width: 190px; }
+.inv-doc-type {
+  display: inline-block;
+  background: #12372A;
+  color: #C6A15B;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+.inv-copy-label {
+  display: inline-block;
+  margin-left: 4px;
+  border: 1px solid #A62626;
+  color: #A62626;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.inv-meta-table { margin-top: 6px; margin-left: auto; border-collapse: collapse; font-size: 11px; }
+.inv-meta-table td { padding: 1.5px 0 1.5px 8px; }
+.inv-meta-table td:first-child { color: #555; text-align: right; }
+.inv-meta-table td:last-child { font-weight: 700; text-align: right; }
+
+.inv-parties {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+  margin-bottom: 10px;
+  border: 1px solid #D5DBD8;
+  border-radius: 5px;
+  padding: 8px 11px;
+  background: #FAF9F6;
+}
+.inv-party-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.7px; color: #12372A; font-weight: 700; margin-bottom: 2px; }
+.inv-party-name { font-size: 13px; font-weight: 700; }
+
+.inv-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10px;
+  font-size: 10.5px;
+}
+.inv-table thead { display: table-header-group; }
+.inv-table tr { break-inside: avoid; page-break-inside: avoid; }
+.inv-table th {
+  background: #12372A;
+  color: #fff;
+  font-weight: 600;
+  text-align: left;
+  padding: 6px 6px;
+  border: 1px solid #12372A;
+  font-size: 9.8px;
+}
+.inv-table td {
+  padding: 6px 6px;
+  border: 1px solid #D2D7D5;
+  vertical-align: top;
+}
+.inv-table .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inv-table .c { text-align: center; }
+.inv-item-sub { font-size: 9.5px; color: #555; margin-top: 2px; }
+
+.inv-section-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #12372A;
+  margin: 8px 0 4px;
+}
+
+.inv-bottom {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 14px;
+  margin-top: 8px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.inv-words-box {
+  border: 1px solid #D2D7D5;
+  border-radius: 4px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  background: #FAF9F6;
+}
+.inv-words-label { font-size: 9.5px; text-transform: uppercase; color: #555; font-weight: 700; }
+.inv-words-val { font-size: 11px; font-weight: 700; color: #12372A; margin-top: 2px; }
+
+.inv-totals {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.inv-totals td { padding: 3.5px 8px; border-bottom: 1px solid #E5E8E6; }
+.inv-totals td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inv-totals tr.grand td {
+  font-size: 12.5px;
+  font-weight: 700;
+  background: #EDF3F0;
+  color: #12372A;
+  border-top: 1.5px solid #12372A;
+  border-bottom: 1.5px solid #12372A;
+  padding: 5px 8px;
+}
+.inv-totals tr.payable td {
+  font-size: 13px;
+  font-weight: 700;
+  background: #12372A;
+  color: #fff;
+  padding: 6px 8px;
+}
+.inv-totals tr.exch td { background: #F8F3E8; color: #6E5116; font-weight: 600; }
+
+.inv-terms {
+  margin-top: 10px;
+  font-size: 9.5px;
+  color: #444;
+  white-space: pre-line;
+  border-top: 1px dashed #CBD2CE;
+  padding-top: 6px;
+}
+
+.inv-signatures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 26px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.sig-box {
+  text-align: center;
+  padding-top: 28px;
+  border-top: 1px solid #444;
+  font-size: 10.5px;
+  color: #333;
+}
+.cancelled-stamp {
+  border: 2px solid #A62626;
+  color: #A62626;
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-weight: 700;
+  text-transform: uppercase;
+  text-align: center;
+  margin-bottom: 8px;
+  background: #FBECEC;
+}
+
+@media print {
+  body { background: #fff; }
+  .print-toolbar { display: none !important; }
+  .sheet {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+}

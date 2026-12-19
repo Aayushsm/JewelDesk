@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% block title %}Metal Rates{% endblock %}
+{% block page_title %}Daily Metal Rates{% endblock %}
+
+{% block content %}
+{% if rate_outdated %}
+<div class="banner banner-warning">
+  <div class="banner-msg">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-alert"/></svg>
+    <span>{{ outdated_msg }}</span>
+  </div>
+</div>
+{% endif %}
+
+<div class="grid-main-side mb-20">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Quick Daily Rate Update</h2>
+        <p class="card-subtitle">Enter rates per gram, per 10g, or per kg. Stored internally normalized per gram. Past invoices never change.</p>
+      </div>
+    </div>
+    <form method="post" action="{{ url_for('rates.quick_batch') }}" class="card-pad">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid-2 mb-12">
+        <div class="field">
+          <label for="batchDate">Effective Date</label>
+          <input type="date" id="batchDate" name="effective_date" value="{{ today }}">
+        </div>
+        <div class="field">
+          <label for="batchNotes">Note (Optional)</label>
+          <input id="batchNotes" name="notes" placeholder="e.g. Morning opening rate">
+        </div>
+      </div>
+
+      {% set latest_lookup = {} %}
+      {% for r in latest_rates %}
+        {% set _ = latest_lookup.update({r.metal_type ~ '|' ~ r.purity: r}) %}
+      {% endfor %}
+
+      <div class="table-wrap mb-16">
+        <table>
+          <thead>
+            <tr>
+              <th>Metal &amp; Purity</th>
+              <th class="num">Current Rate/g</th>
+              <th>Enter New Rate</th>
+              <th>Unit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for metal, purity, bps in purities %}
+            {% set cur = latest_lookup.get(metal ~ '|' ~ purity) %}
+            <tr>
+              <td>
+                <strong>{{ metal }} {{ purity }}</strong>
+                {% if bps %}<span class="muted" style="font-size:11.5px;">({{ bps | bps }}%)</span>{% endif %}
+              </td>
+              <td class="num mono">
+                {% if cur %}{{ cur.rate_paise_per_gram | inr }}/g{% else %}<span class="muted">Not set</span>{% endif %}
+              </td>
+              <td>
+                <input type="number" min="0" step="0.01" name="rate__{{ metal }}__{{ purity }}" class="rate-batch-input"
+                       data-row="{{ loop.index0 }}" placeholder="Leave blank to skip"
+                       style="width:155px; padding:6px 9px; border:1px solid var(--border-strong); border-radius:6px;">
+                <div class="rate-pg-preview muted" id="ratePv{{ loop.index0 }}" style="font-size:11px; margin-top:2px;"></div>
+              </td>
+              <td>
+                <select name="unit__{{ metal }}__{{ purity }}" class="rate-batch-unit" data-row="{{ loop.index0 }}"
+                        style="padding:6px 8px; border:1px solid var(--border-strong); border-radius:6px;">
+                  <option value="per_gram">Per Gram</option>
+                  <option value="per_10g" {% if metal == 'Gold' %}selected{% endif %}>Per 10 Grams</option>
+                  <option value="per_kg" {% if metal == 'Silver' %}selected{% endif %}>Per Kilogram</option>
+                </select>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <button type="submit" class="btn btn-primary">Save Entered Rates</button>
+    </form>
+  </div>
+
+  <div class="stack-lg">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Set Single Rate (Optional Auto-Derive)</h3>
+      </div>
+      <form method="post" action="{{ url_for('rates.save') }}" class="card-pad stack-md">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid-2">
+          <div class="field">
+            <label>Metal Type</label>
+            <select name="metal_type" id="singleMetalSelect">
+              <option value="Gold">Gold</option>
+              <option value="Silver">Silver</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Purity</label>
+            <select name="purity" id="singlePuritySelect">
+              {% for m, p, bps in purities %}
+                <option value="{{ p }}" data-metal="{{ m }}">{{ p }} ({{ m }})</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label>Rate (₹)</label>
+            <input type="number" name="rate" min="0.01" step="0.01" required placeholder="e.g. 80000">
+          </div>
+          <div class="field">
+            <label>Unit</label>
+            <select name="unit">
+              <option value="per_gram">Per Gram</option>
+              <option value="per_10g">Per 10 Grams</option>
+              <option value="per_kg">Per Kilogram</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Effective Date</label>
+          <input type="date" name="effective_date" value="{{ today }}">
+        </div>
+        <label class="check-row" style="font-size:12.5px;">
+          <input type="checkbox" name="derive_lower" value="1">
+          <span>Also derive other purities of this metal from this base rate</span>
+        </label>
+        <button type="submit" class="btn btn-gold btn-block">Save Rate</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h3 class="card-title">Add Custom Purity</h3></div>
+      <form method="post" action="{{ url_for('rates.add_custom_purity') }}" class="card-pad stack-md">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid-3">
+          <div class="field">
+            <label>Metal</label>
+            <select name="metal_type">
+              <option value="Gold">Gold</option>
+              <option value="Silver">Silver</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Name</label>
+            <input name="purity_name" required placeholder="e.g. 21K">
+          </div>
+          <div class="field">
+            <label>Purity %</label>
+            <input type="number" name="purity_percent" min="0" max="100" step="0.01" placeholder="87.5">
+          </div>
+        </div>
+        <button type="submit" class="btn btn-outline btn-sm">Add Custom Purity</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Rate History</h2>
+    <div class="btn-group">
+      <a href="{{ url_for('rates.index') }}" class="tab-pill {% if not metal_filter %}active{% endif %}">All</a>
+      <a href="{{ url_for('rates.index', metal='Gold') }}" class="tab-pill {% if metal_filter == 'Gold' %}active{% endif %}">Gold</a>
+      <a href="{{ url_for('rates.index', metal='Silver') }}" class="tab-pill {% if metal_filter == 'Silver' %}active{% endif %}">Silver</a>
+    </div>
+  </div>
+  {% if history %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Date &amp; Time</th>
+          <th>Metal</th>
+          <th>Purity</th>
+          <th class="num">Rate / Gram</th>
+          <th class="num">Entered Rate</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in history %}
+        <tr>
+          <td>{{ r.created_at | dt_in }}</td>
+          <td>{{ r.metal_type }}</td>
+          <td>
+            <strong>{{ r.purity }}</strong>
+            {% if r.is_derived %}<span class="badge badge-neutral" style="margin-left:4px;">Derived</span>{% endif %}
+          </td>
+          <td class="num fw-700">{{ r.rate_paise_per_gram | inr }}/g</td>
+          <td class="num muted">{{ r.entered_rate_paise | inr }} / {{ r.entered_unit.replace('_', ' ') }}</td>
+          <td class="muted">{{ r.notes }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <h4>No Rate History Yet</h4>
+    <p>Enter today's Gold and Silver rates above to begin tracking.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    function updatePreview(idx) {
+      const inp = document.querySelector(`.rate-batch-input[data-row="${idx}"]`);
+      const sel = document.querySelector(`.rate-batch-unit[data-row="${idx}"]`);
+      const pv = document.getElementById(`ratePv${idx}`);
+      if (!inp || !sel || !pv) return;
+      const val = parseFloat(inp.value);
+      if (!Number.isFinite(val) || val <= 0) {
+        pv.textContent = "";
+        return;
+      }
+      const div = sel.value === "per_10g" ? 10 : (sel.value === "per_kg" ? 1000 : 1);
+      const perGram = val / div;
+      pv.textContent = "= " + JewelDesk.formatINR(perGram) + "/g";
+    }
+    document.querySelectorAll(".rate-batch-input, .rate-batch-unit").forEach((el) => {
+      el.addEventListener("input", () => updatePreview(el.dataset.row));
+      el.addEventListener("change", () => updatePreview(el.dataset.row));
+    });
+
+    const singleMetal = document.getElementById("singleMetalSelect");
+    const singlePurity = document.getElementById("singlePuritySelect");
+    function filterSinglePurity() {
+      const m = singleMetal.value;
+      const opts = Array.from(singlePurity.options);
+      const hasMatch = opts.some((o) => o.dataset.metal === m);
+      let first = null;
+      opts.forEach((o) => {
+        const show = !hasMatch || o.dataset.metal === m;
+        o.hidden = !show;
+        if (show && !first) first = o;
+      });
+      if (first && singlePurity.selectedOptions[0] && singlePurity.selectedOptions[0].hidden) {
+        singlePurity.value = first.value;
+      }
+    }
+    if (singleMetal && singlePurity) {
+      singleMetal.addEventListener("change", filterSinglePurity);
+      filterSinglePurity();
+    }
+  });
+</script>
+{% endblock %}

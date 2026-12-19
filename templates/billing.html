@@ -1,0 +1,480 @@
+{% extends "base.html" %}
+{% block title %}New Bill{% endblock %}
+{% block page_title %}{% if billing_config.draft %}Resume Draft Bill{% else %}New Bill{% endif %}{% endblock %}
+
+{% block content %}
+<div class="shortcut-bar no-print">
+  <span><span class="kbd">F2</span>New Bill</span>
+  <span><span class="kbd">F4</span>Search Customer</span>
+  <span><span class="kbd">F6</span>Add Item</span>
+  <span><span class="kbd">F8</span>Save Bill</span>
+  <span><span class="kbd">F9</span>Save &amp; Print</span>
+  <span><span class="kbd">Esc</span>Close Dialog</span>
+</div>
+
+{% if rate_outdated %}
+<div class="banner banner-warning">
+  <div class="banner-msg">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-alert"/></svg>
+    <span>{{ outdated_msg }} You can still override rates per item below.</span>
+  </div>
+  <a href="{{ url_for('rates.index') }}" class="btn btn-gold btn-sm">Update Metal Rates</a>
+</div>
+{% endif %}
+
+{% if drafts %}
+<div class="banner banner-info">
+  <div class="banner-msg">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-clock"/></svg>
+    <span><strong>Saved Drafts ({{ drafts | length }}):</strong>
+      {% for d in drafts[:4] %}
+        <a href="{{ url_for('billing.index', draft_id=d.id) }}" style="margin-left:8px; font-weight:600;">{{ d.invoice_number }} ({{ d.customer_name }})</a>
+      {% endfor %}
+    </span>
+  </div>
+</div>
+{% endif %}
+
+<div class="billing-layout">
+  <!-- LEFT SECTION: Customer, Item Entry, Items Table, Exchange -->
+  <div class="stack-lg">
+    <!-- A. Customer Information -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">
+          <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-user"/></svg>
+          Customer Details
+        </h2>
+        <div class="btn-group">
+          <label class="check-row" style="font-size:12.5px;">
+            <input type="checkbox" id="isWalkIn">
+            <span>Walk-in Customer</span>
+          </label>
+          <span class="badge badge-gold">Next No: <span id="invoiceNoPreview">{{ billing_config.next_invoice_number }}</span></span>
+        </div>
+      </div>
+      <div class="card-pad">
+        <div class="form-grid-3 mb-12">
+          <div class="field span-2 autocomplete-wrap">
+            <label for="customerSearch">Search Existing Customer (Name or Mobile) — F4</label>
+            <input id="customerSearch" placeholder="Type name or mobile number..." autocomplete="off">
+            <div class="autocomplete-list" id="customerDropdown"></div>
+          </div>
+          <div class="field">
+            <label for="invoiceDate">Invoice Date</label>
+            <input type="date" id="invoiceDate" value="{{ billing_config.today }}">
+          </div>
+        </div>
+
+        <input type="hidden" id="customerId" value="">
+        <div class="form-grid-3">
+          <div class="field">
+            <label for="customerName">Customer Name * <span id="linkedCustBadge" class="badge badge-gold" style="display:none; margin-left:6px; font-size:10px;">Linked</span></label>
+            <input id="customerName" placeholder="Full name">
+          </div>
+          <div class="field">
+            <label for="customerMobile">Mobile Number</label>
+            <input id="customerMobile" placeholder="10-digit mobile">
+          </div>
+          <div class="field">
+            <label for="customerGstin">Customer GSTIN (Optional)</label>
+            <input id="customerGstin" placeholder="GSTIN if B2B">
+          </div>
+          <div class="field span-2">
+            <label for="customerAddress">Address</label>
+            <input id="customerAddress" placeholder="Customer address">
+          </div>
+          <div class="field">
+            <label for="customerPan">PAN (Optional, when applicable)</label>
+            <input id="customerPan" placeholder="ABCDE1234F">
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; flex-wrap:wrap; gap:8px;">
+          <label class="check-row" style="font-size:12.5px;">
+            <input type="checkbox" id="saveNewCustomer">
+            <span>Save as new customer record when billing</span>
+          </label>
+          <button type="button" class="btn btn-outline btn-sm" id="clearCustomerBtn">Clear Customer</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- B. Jewellery Item Entry -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">
+          <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-inventory"/></svg>
+          Add Jewellery Item
+        </h2>
+        <div class="autocomplete-wrap" style="width:270px; max-width:100%;">
+          <input id="inventorySearch" placeholder="Pick from inventory tag..." autocomplete="off" style="width:100%; padding:6px 10px; border:1px solid var(--border-strong); border-radius:7px; font-size:13px;">
+          <div class="autocomplete-list" id="inventoryDropdown"></div>
+        </div>
+      </div>
+      <div class="card-pad">
+        <input type="hidden" id="itemEditingIndex" value="-1">
+        <input type="hidden" id="itemInventoryId" value="">
+        <div class="form-grid-4">
+          <div class="field span-2">
+            <label for="itemName">Product Name *</label>
+            <input id="itemName" placeholder="e.g. 22K Gold Necklace">
+          </div>
+          <div class="field">
+            <label for="itemCode">Tag / Code</label>
+            <input id="itemCode" placeholder="Optional tag no">
+          </div>
+          <div class="field">
+            <label for="itemCategory">Category</label>
+            <select id="itemCategory">
+              {% for cat in categories %}
+                <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="itemMetal">Metal Type</label>
+            <select id="itemMetal">
+              <option value="Gold">Gold</option>
+              <option value="Silver">Silver</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="itemPurity">Purity</label>
+            <select id="itemPurity">
+              {% for m, p, bps in purities %}
+                <option value="{{ p }}" data-metal="{{ m }}">{{ p }} ({{ m }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="itemQty">Quantity</label>
+            <input type="number" id="itemQty" min="1" step="1" value="1">
+          </div>
+          <div class="field">
+            <label for="itemWeightMode">Weights Entered Are</label>
+            <select id="itemWeightMode">
+              <option value="total">Line Total Weight</option>
+              <option value="per_piece">Per Piece Weight</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="itemGross">Gross Weight (g) *</label>
+            <input type="number" id="itemGross" min="0" step="0.001" placeholder="0.000">
+          </div>
+          <div class="field">
+            <label for="itemStoneWt">Stone Weight (g)</label>
+            <input type="number" id="itemStoneWt" min="0" step="0.001" value="0">
+          </div>
+          <div class="field">
+            <label for="itemOtherDed">Other Deduction (g)</label>
+            <input type="number" id="itemOtherDed" min="0" step="0.001" value="0">
+          </div>
+          <div class="field">
+            <label for="itemNet">Net Weight (g)</label>
+            <input type="text" id="itemNet" readonly value="0.000">
+          </div>
+
+          <div class="field">
+            <label for="itemRate">Metal Rate (₹/g) *</label>
+            <input type="number" id="itemRate" min="0" step="0.01" placeholder="0.00">
+          </div>
+          <div class="field">
+            <label for="itemWastage">Wastage (%)</label>
+            <input type="number" id="itemWastage" min="0" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="itemMakingType">Making Charge Type</label>
+            <select id="itemMakingType">
+              <option value="per_gram">Per Gram (Net Wt)</option>
+              <option value="fixed">Fixed Amount (₹)</option>
+              <option value="percent">% of Metal Value</option>
+              <option value="per_piece">Per Piece (₹)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="itemMakingValue">Making Charge Value</label>
+            <input type="number" id="itemMakingValue" min="0" step="0.01" value="0">
+          </div>
+
+          <div class="field">
+            <label for="itemStoneChg">Stone Charges (₹)</label>
+            <input type="number" id="itemStoneChg" min="0" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="itemOtherChg">Other Charges (₹)</label>
+            <input type="number" id="itemOtherChg" min="0" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="itemDiscount">Item Discount (₹)</label>
+            <input type="number" id="itemDiscount" min="0" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="itemHsn">HSN Code</label>
+            <input id="itemHsn" value="{{ billing_config.defaults.hsn_gold }}">
+          </div>
+
+          <div class="field span-2">
+            <label for="itemDesc">Description / Notes</label>
+            <input id="itemDesc" placeholder="Optional design or hallmark note">
+          </div>
+          <div class="field span-2">
+            <label for="itemHuid">HUID (Optional)</label>
+            <input id="itemHuid" placeholder="6-digit BIS HUID">
+          </div>
+        </div>
+
+        <div class="live-calc-strip" id="itemPreviewStrip">
+          <div class="live-calc-cell">Metal Value<strong id="pvMetal">₹0.00</strong></div>
+          <div class="live-calc-cell">Wastage<strong id="pvWastage">₹0.00</strong></div>
+          <div class="live-calc-cell">Making<strong id="pvMaking">₹0.00</strong></div>
+          <div class="live-calc-cell">Extra Chg / Disc<strong id="pvExtras">₹0.00</strong></div>
+          <div class="live-calc-cell">Item Total<strong id="pvTotal">₹0.00</strong></div>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+          <button type="button" class="btn btn-outline" id="resetItemBtn">Reset Fields</button>
+          <button type="button" class="btn btn-primary" id="addItemBtn">
+            <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-plus"/></svg>
+            <span id="addItemBtnLabel">Add Item to Bill (F6)</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- C. Added Items Table -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Added Jewellery Items (<span id="itemsCount">0</span>)</h2>
+      </div>
+      <div class="table-wrap" id="itemsTableWrap">
+        <div class="empty-state" id="itemsEmptyState">
+          <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-bill"/></svg>
+          <h4>No Items Added Yet</h4>
+          <p>Fill in product details above or pick a tag from inventory to add an item.</p>
+        </div>
+        <table id="itemsTable" style="display:none;">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Purity</th>
+              <th class="num">Gross / Net (g)</th>
+              <th class="num">Rate/g</th>
+              <th class="num">Wastage</th>
+              <th class="num">Making</th>
+              <th class="num">Amount</th>
+              <th class="center">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="itemsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- D. Old Gold / Silver Exchange -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">
+            <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-exchange"/></svg>
+            Old Gold / Silver Exchange
+          </h2>
+          <p class="card-subtitle">Exchange credit is recorded separately and deducted after tax (does not reduce taxable value by default).</p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="toggleExchangeBtn">Add Exchange Item</button>
+      </div>
+      <div class="card-pad" id="exchangeFormArea" style="display:none; border-bottom:1px solid var(--border); background:#FCFBF7;">
+        <div class="form-grid-4">
+          <div class="field">
+            <label for="exMetal">Metal Type</label>
+            <select id="exMetal">
+              <option value="Gold">Gold</option>
+              <option value="Silver">Silver</option>
+            </select>
+          </div>
+          <div class="field span-2">
+            <label for="exDesc">Description</label>
+            <input id="exDesc" placeholder="e.g. Old 22K broken bangles">
+          </div>
+          <div class="field">
+            <label for="exGross">Gross Weight (g)</label>
+            <input type="number" id="exGross" min="0" step="0.001" value="0">
+          </div>
+          <div class="field">
+            <label for="exDedWt">Deduction Wt (g)</label>
+            <input type="number" id="exDedWt" min="0" step="0.001" value="0">
+          </div>
+          <div class="field">
+            <label for="exPurity">Tested Purity (%)</label>
+            <input type="number" id="exPurity" min="0" max="100" step="0.01" value="91.6">
+          </div>
+          <div class="field">
+            <label for="exBaseRate">Pure Metal Rate (₹/g)</label>
+            <input type="number" id="exBaseRate" min="0" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="exDedPct">Deduction (%)</label>
+            <input type="number" id="exDedPct" min="0" max="100" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="exAddDed">Additional Ded (₹)</label>
+            <input type="number" id="exAddDed" min="0" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="exOverrideVal">Manual Value Override (₹)</label>
+            <input type="number" id="exOverrideVal" min="0" step="0.01" placeholder="Optional">
+          </div>
+          <div class="field span-2">
+            <label for="exOverrideReason">Override Reason (if adjusted)</label>
+            <input id="exOverrideReason" placeholder="e.g. Agreed counter settlement">
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; flex-wrap:wrap; gap:8px;">
+          <div style="font-size:13px; color:var(--charcoal);">
+            Fine Wt: <strong id="exPvFine">0.000 g</strong> &middot;
+            Exchange Value: <strong id="exPvVal" class="text-emerald">₹0.00</strong>
+          </div>
+          <button type="button" class="btn btn-gold btn-sm" id="addExchangeBtn">Add Exchange Credit</button>
+        </div>
+      </div>
+      <div class="table-wrap" id="exchangesTableWrap" style="display:none;">
+        <table>
+          <thead>
+            <tr>
+              <th>Metal / Description</th>
+              <th class="num">Gross / Net (g)</th>
+              <th class="num">Purity %</th>
+              <th class="num">Fine Wt (g)</th>
+              <th class="num">Rate/g</th>
+              <th class="num">Final Value</th>
+              <th class="center">Remove</th>
+            </tr>
+          </thead>
+          <tbody id="exchangesTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card card-pad">
+      <div class="field">
+        <label for="billNotes">Invoice Remarks / Notes (Optional)</label>
+        <input id="billNotes" placeholder="Visible on printed invoice if entered">
+      </div>
+    </section>
+  </div>
+
+  <!-- RIGHT SECTION: Sticky Live Bill Summary -->
+  <aside class="billing-summary-sticky">
+    <div class="card">
+      <div class="card-header" style="background:var(--emerald); color:#fff; border-bottom:none;">
+        <h2 class="card-title" style="color:#fff;">Bill Summary</h2>
+        <span style="font-size:12px; color:var(--gold);">Live Calculation</span>
+      </div>
+      <div class="card-pad">
+        <div class="summary-row"><span>Metal Value</span><span class="mono" id="sumMetal">₹0.00</span></div>
+        <div class="summary-row"><span>Wastage Charges</span><span class="mono" id="sumWastage">₹0.00</span></div>
+        <div class="summary-row"><span>Making Charges</span><span class="mono" id="sumMaking">₹0.00</span></div>
+        <div class="summary-row"><span>Stone Charges</span><span class="mono" id="sumStone">₹0.00</span></div>
+        <div class="summary-row"><span>Other Charges</span><span class="mono" id="sumOther">₹0.00</span></div>
+        <div class="summary-row" id="rowItemDisc" style="display:none;"><span>Item Discounts</span><span class="mono text-danger" id="sumItemDisc">-₹0.00</span></div>
+        <div class="summary-row sub"><span>Subtotal</span><span class="mono" id="sumSubtotal">₹0.00</span></div>
+
+        <!-- Bill Discount -->
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:8px 0;">
+          <select id="billDiscType" style="padding:6px 8px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px;">
+            <option value="fixed">Discount (₹)</option>
+            <option value="percent">Discount (%)</option>
+          </select>
+          <input type="number" id="billDiscValue" min="0" step="0.01" value="0" style="padding:6px 8px; border:1px solid var(--border-strong); border-radius:6px; font-size:13px; text-align:right;">
+        </div>
+        <div class="summary-row"><span>Bill Discount</span><span class="mono text-danger" id="sumDiscount">-₹0.00</span></div>
+        <div class="summary-row sub"><span>Taxable Amount</span><span class="mono" id="sumTaxable">₹0.00</span></div>
+
+        <!-- Tax Controls -->
+        <div style="background:var(--grey-bg); border-radius:8px; padding:8px 10px; margin:8px 0;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
+            <label for="taxMode" style="font-size:12px; font-weight:600;">GST Treatment</label>
+            <select id="taxMode" style="padding:4px 6px; border:1px solid var(--border-strong); border-radius:5px; font-size:12px;">
+              <option value="intra">Intra-state (CGST+SGST)</option>
+              <option value="inter">Inter-state (IGST)</option>
+              <option value="exempt">Exempt / No Tax</option>
+            </select>
+          </div>
+          <div id="intraTaxInputs" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <div class="field"><label style="font-size:11px;">CGST %</label><input type="number" id="cgstPct" step="0.01" min="0" value="{{ billing_config.defaults.cgst_percent }}" style="padding:4px 6px; font-size:12.5px;"></div>
+            <div class="field"><label style="font-size:11px;">SGST %</label><input type="number" id="sgstPct" step="0.01" min="0" value="{{ billing_config.defaults.sgst_percent }}" style="padding:4px 6px; font-size:12.5px;"></div>
+          </div>
+          <div id="interTaxInputs" style="display:none;">
+            <div class="field"><label style="font-size:11px;">IGST %</label><input type="number" id="igstPct" step="0.01" min="0" value="{{ billing_config.defaults.igst_percent }}" style="padding:4px 6px; font-size:12.5px;"></div>
+          </div>
+        </div>
+
+        <div class="summary-row" id="rowCgst"><span>CGST</span><span class="mono" id="sumCgst">₹0.00</span></div>
+        <div class="summary-row" id="rowSgst"><span>SGST</span><span class="mono" id="sumSgst">₹0.00</span></div>
+        <div class="summary-row" id="rowIgst" style="display:none;"><span>IGST</span><span class="mono" id="sumIgst">₹0.00</span></div>
+        <div class="summary-row">
+          <span>Round-off</span>
+          <span class="mono" id="sumRoundOff">₹0.00</span>
+        </div>
+        <div class="summary-row total"><span>Invoice Total</span><span class="mono" id="sumInvoiceTotal">₹0.00</span></div>
+        <div class="summary-row exchange" id="rowExchange" style="display:none;">
+          <span>Old Metal Exchange</span><span class="mono" id="sumExchange">-₹0.00</span>
+        </div>
+        <div class="summary-row exchange" id="rowExchangeExcess" style="display:none;">
+          <span>Excess Credit / Refundable</span><span class="mono fw-700" id="sumExchangeExcess">₹0.00</span>
+        </div>
+
+        <div class="summary-payable">
+          <div>
+            <div class="summary-payable-label">Final Payable</div>
+            <div style="font-size:11px; color:#D5E0DB;" id="sumPayStatusLabel">Unpaid</div>
+          </div>
+          <div class="summary-payable-amount" id="sumFinalPayable">₹0.00</div>
+        </div>
+
+        <!-- Payment Section -->
+        <div style="border-top:1px solid var(--border); padding-top:10px; margin-top:6px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong style="font-size:12.5px; color:var(--emerald);">Payment Received</strong>
+            <div class="btn-group">
+              <button type="button" class="btn btn-outline btn-sm" id="payFullBtn" style="padding:3px 8px; font-size:11.5px;">Full</button>
+              <button type="button" class="btn btn-outline btn-sm" id="addPaymentRowBtn" style="padding:3px 8px; font-size:11.5px;">+ Split</button>
+            </div>
+          </div>
+          <div id="paymentRows"></div>
+          <div class="summary-row"><span>Total Received</span><span class="mono fw-600 text-success" id="sumPaid">₹0.00</span></div>
+          <div class="summary-row"><span>Balance Due</span><span class="mono fw-700 text-danger" id="sumBalance">₹0.00</span></div>
+          <div class="summary-row" id="rowChange" style="display:none;"><span>Change to Return</span><span class="mono fw-600 text-emerald" id="sumChange">₹0.00</span></div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="stack-md mt-12">
+          <button type="button" class="btn btn-primary btn-lg btn-block" id="saveAndPrintBtn">
+            <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-print"/></svg>
+            <span>Save &amp; Print Invoice (F9)</span>
+          </button>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button type="button" class="btn btn-outline" id="saveOnlyBtn">
+              <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-save"/></svg>
+              <span>Save Bill (F8)</span>
+            </button>
+            <button type="button" class="btn btn-outline" id="saveDraftBtn">Save Draft</button>
+          </div>
+        </div>
+        <p class="field-hint mt-12" style="margin-bottom:0;">
+          Note: Verify GST rates and HSN codes with an Indian Chartered Accountant before commercial deployment.
+        </p>
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.BILLING_CONFIG = {{ billing_config_json | safe }};
+</script>
+<script src="{{ url_for('static', filename='js/billing.js') }}"></script>
+{% endblock %}

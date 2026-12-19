@@ -1,0 +1,23 @@
+# Python & virtual environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Live shop data, keys, uploaded logos, backups & logs (NEVER commit these)
+data/
+backups/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.secret_key
+.env
+
+# OS & editor files
+.DS_Store
+._*
+Thumbs.db

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Payment Receipt {{ payment.receipt_number }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/print.css') }}">
+</head>
+<body>
+  <div class="print-toolbar">
+    <div class="print-toolbar-title">Payment Receipt — {{ payment.receipt_number }}</div>
+    <div class="print-toolbar-actions">
+      <a href="{{ url_for('payments.index') }}" class="tbtn">Back to Payments</a>
+      <button type="button" class="tbtn tbtn-gold" onclick="window.print()">Print / Save PDF</button>
+    </div>
+  </div>
+  <div class="sheet" style="min-height:auto;">
+    <header class="inv-header">
+      <div class="inv-shop">
+        <div>
+          <h1>{{ shop.shop_name }}</h1>
+          <div class="inv-shop-meta">{{ shop.shop_address }} {{ shop.shop_city }} {{ shop.shop_state }}<br>{{ shop.shop_phone }} {% if shop.shop_gstin %}| GSTIN: {{ shop.shop_gstin }}{% endif %}</div>
+        </div>
+      </div>
+      <div class="inv-badge-box">
+        <span class="inv-doc-type">Payment Receipt</span>
+        <table class="inv-meta-table">
+          <tr><td>Receipt No:</td><td>{{ payment.receipt_number }}</td></tr>
+          <tr><td>Date:</td><td>{{ payment.payment_date | date_in }}</td></tr>
+        </table>
+      </div>
+    </header>
+    {% if payment.is_reversed %}
+      <div class="cancelled-stamp">REVERSED PAYMENT — {{ payment.reversal_reason }}</div>
+    {% endif %}
+    <section class="inv-parties">
+      <div>
+        <div class="inv-party-label">Received From</div>
+        <div class="inv-party-name">{{ payment.customer_name }}</div>
+        <div>{{ payment.customer_mobile }}</div>
+        <div>{{ payment.customer_address }}</div>
+      </div>
+      <div>
+        <div class="inv-party-label">Payment Info</div>
+        <div>Against Invoice: <strong>{{ payment.invoice_number }}</strong></div>
+        <div>Method: <strong>{{ payment.payment_method }}</strong></div>
+        {% if payment.reference_no %}<div>Reference: <strong>{{ payment.reference_no }}</strong></div>{% endif %}
+      </div>
+    </section>
+    <div class="inv-words-box" style="margin:14px 0;">
+      <div class="inv-words-label">Amount Received</div>
+      <div style="font-size:20px; font-weight:700; color:#12372A;">{{ payment.amount_paise | inr }}</div>
+      <div class="inv-words-val" style="margin-top:4px;">{{ amount_words }}</div>
+    </div>
+    <table class="inv-totals" style="max-width:340px; margin-left:auto;">
+      <tr><td>Invoice Payable</td><td>{{ payment.final_payable_paise | inr }}</td></tr>
+      <tr><td>Total Paid Till Date</td><td>{{ payment.amount_paid_paise | inr }}</td></tr>
+      <tr class="grand"><td>Remaining Balance Due</td><td>{{ payment.balance_due_paise | inr }}</td></tr>
+    </table>
+    {% if payment.notes %}<p style="margin-top:12px;"><strong>Note:</strong> {{ payment.notes }}</p>{% endif %}
+    <div class="inv-signatures">
+      <div class="sig-box">Customer Signature</div>
+      <div class="sig-box">Authorized Signatory</div>
+    </div>
+  </div>
+</body>
+</html>

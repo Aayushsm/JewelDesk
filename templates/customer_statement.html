@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Customer Statement — {{ customer.full_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/print.css') }}">
+</head>
+<body>
+  <div class="print-toolbar">
+    <div class="print-toolbar-title">Customer Statement — {{ customer.full_name }}</div>
+    <div class="print-toolbar-actions">
+      <a href="{{ url_for('customers.detail', customer_id=customer.id) }}" class="tbtn">Back to Ledger</a>
+      <button type="button" class="tbtn tbtn-gold" onclick="window.print()">Print / Save PDF</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <header class="inv-header">
+      <div class="inv-shop">
+        <div>
+          <h1>{{ shop.shop_name }}</h1>
+          <div class="inv-shop-meta">{{ shop.shop_address }} {{ shop.shop_city }} {{ shop.shop_state }}<br>{{ shop.shop_phone }}</div>
+        </div>
+      </div>
+      <div class="inv-badge-box">
+        <span class="inv-doc-type">Account Statement</span>
+        <table class="inv-meta-table">
+          <tr><td>Customer ID:</td><td>{{ customer.customer_code }}</td></tr>
+          <tr><td>Printed:</td><td>{{ today_display }}</td></tr>
+        </table>
+      </div>
+    </header>
+    <section class="inv-parties">
+      <div>
+        <div class="inv-party-label">Customer</div>
+        <div class="inv-party-name">{{ customer.full_name }}</div>
+        <div>{{ customer.address }}</div>
+        <div>{{ customer.mobile }}</div>
+      </div>
+      <div>
+        <div class="inv-party-label">Summary</div>
+        <div>Total Billed (Payable): <strong>{{ summary.total_billed_paise | inr }}</strong></div>
+        <div>Total Paid: <strong>{{ summary.total_paid_paise | inr }}</strong></div>
+        <div>Balance Due: <strong style="color:#A62626;">{{ summary.balance_due_paise | inr }}</strong></div>
+      </div>
+    </section>
+    <div class="inv-section-title">Invoices</div>
+    <table class="inv-table">
+      <thead><tr><th>Invoice No</th><th>Date</th><th class="r">Invoice Total</th><th class="r">Exchange</th><th class="r">Payable</th><th class="r">Paid</th><th class="r">Balance</th></tr></thead>
+      <tbody>
+        {% for i in invoices %}
+        <tr>
+          <td>{{ i.invoice_number }}</td><td>{{ i.invoice_date | date_in }}</td>
+          <td class="r">{{ i.total_invoice_paise | inr }}</td>
+          <td class="r">{{ i.exchange_credit_paise | inr }}</td>
+          <td class="r">{{ i.final_payable_paise | inr }}</td>
+          <td class="r">{{ i.amount_paid_paise | inr }}</td>
+          <td class="r"><strong>{{ i.balance_due_paise | inr }}</strong></td>
+        </tr>
+        {% else %}<tr><td colspan="7" class="c">No finalized invoices.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <div class="inv-section-title">Payments Received</div>
+    <table class="inv-table">
+      <thead><tr><th>Receipt No</th><th>Date</th><th>Invoice</th><th>Method</th><th class="r">Amount</th></tr></thead>
+      <tbody>
+        {% for p in payments %}
+        <tr>
+          <td>{{ p.receipt_number }}</td><td>{{ p.payment_date | date_in }}</td><td>{{ p.invoice_number }}</td>
+          <td>{{ p.payment_method }}{% if p.reference_no %} ({{ p.reference_no }}){% endif %}</td>
+          <td class="r">{{ p.amount_paise | inr }}</td>
+        </tr>
+        {% else %}<tr><td colspan="5" class="c">No payments recorded.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>

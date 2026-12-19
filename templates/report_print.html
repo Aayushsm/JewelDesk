@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ report.title }} — {{ shop.shop_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/print.css') }}">
+</head>
+<body>
+  <div class="print-toolbar">
+    <div class="print-toolbar-title">{{ report.title }} ({{ report.start_date | date_in }} to {{ report.end_date | date_in }})</div>
+    <div class="print-toolbar-actions">
+      <a href="{{ url_for('reports.index', type=report.type, start=report.start_date, end=report.end_date) }}" class="tbtn">Back to Reports</a>
+      <button type="button" class="tbtn tbtn-gold" onclick="window.print()">Print / Save PDF</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <header class="inv-header">
+      <div class="inv-shop">
+        <div>
+          <h1>{{ shop.shop_name }}</h1>
+          <div class="inv-shop-meta">{{ report.title }} &middot; {{ report.start_date | date_in }} to {{ report.end_date | date_in }}</div>
+        </div>
+      </div>
+      <div class="inv-badge-box">
+        <span class="inv-doc-type">Business Report</span>
+        <div style="font-size:10.5px; margin-top:4px;">Printed: {{ today_display }}</div>
+      </div>
+    </header>
+    <table class="inv-table" style="margin-bottom:12px;">
+      <tr>
+        <td><strong>Sales (Active):</strong> {{ report.summary.total_sales_paise | inr }} ({{ report.summary.invoice_count }} bills)</td>
+        <td><strong>Collected:</strong> {{ report.summary.collected_paise | inr }}</td>
+        <td><strong>GST:</strong> {{ report.summary.total_tax_paise | inr }}</td>
+        <td><strong>Exchange:</strong> {{ report.summary.exchange_credit_paise | inr }}</td>
+      </tr>
+    </table>
+    <table class="inv-table">
+      {% if report.type in ('daily', 'weekly', 'monthly', 'custom') %}
+      <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="r">Taxable</th><th class="r">GST</th><th class="r">Total</th><th class="r">Exchange</th><th class="r">Due</th></tr></thead>
+      <tbody>{% for r in report.rows %}<tr><td>{{ r.invoice_number }}</td><td>{{ r.invoice_date|date_in }}</td><td>{{ r.customer_name }}</td><td class="r">{{ r.taxable_amount_paise|inr }}</td><td class="r">{{ r.total_tax_paise|inr }}</td><td class="r">{{ r.total_invoice_paise|inr }}</td><td class="r">{{ r.exchange_credit_paise|inr }}</td><td class="r">{{ r.balance_due_paise|inr }}</td></tr>{% endfor %}</tbody>
+      {% elif report.type in ('gold', 'silver') %}
+      <thead><tr><th>Date</th><th>Invoice</th><th>Product</th><th>Purity</th><th class="r">Net (g)</th><th class="r">Rate/g</th><th class="r">Total</th></tr></thead>
+      <tbody>{% for r in report.rows %}<tr><td>{{ r.invoice_date|date_in }}</td><td>{{ r.invoice_number }}</td><td>{{ r.product_name }}</td><td>{{ r.purity }}</td><td class="r">{{ r.net_weight_mg|wt }}</td><td class="r">{{ r.rate_paise_per_gram|inr }}</td><td class="r">{{ r.line_total_paise|inr }}</td></tr>{% endfor %}</tbody>
+      {% elif report.type == 'gst' %}
+      <thead><tr><th>Mode</th><th class="r">Invoices</th><th class="r">Taxable</th><th class="r">CGST</th><th class="r">SGST</th><th class="r">IGST</th><th class="r">Total Tax</th></tr></thead>
+      <tbody>{% for r in report.rows %}<tr><td>{{ r.tax_mode }}</td><td class="r">{{ r.invoice_count }}</td><td class="r">{{ r.taxable_paise|inr }}</td><td class="r">{{ r.cgst_paise|inr }}</td><td class="r">{{ r.sgst_paise|inr }}</td><td class="r">{{ r.igst_paise|inr }}</td><td class="r">{{ r.total_tax_paise|inr }}</td></tr>{% endfor %}</tbody>
+      {% elif report.type == 'payments' %}
+      <thead><tr><th>Method</th><th class="r">Count</th><th class="r">Total</th></tr></thead>
+      <tbody>{% for r in report.rows %}<tr><td>{{ r.payment_method }}</td><td class="r">{{ r.tx_count }}</td><td class="r">{{ r.total_paise|inr }}</td></tr>{% endfor %}</tbody>
+      {% elif report.type == 'outstanding' %}
+      <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="r">Payable</th><th class="r">Paid</th><th class="r">Due</th></tr></thead>
+      <tbody>{% for r in report.rows %}<tr><td>{{ r.invoice_number }}</td><td>{{ r.invoice_date|date_in }}</td><td>{{ r.customer_name }}</td><td class="r">{{ r.final_payable_paise|inr }}</td><td class="r">{{ r.amount_paid_paise|inr }}</td><td class="r">{{ r.balance_due_paise|inr }}</td></tr>{% endfor %}</tbody>
+      {% elif report.type == 'customers' %}
+      <thead><tr><th>Customer</th><th>Mobile</th><th class="r">Bills</th><th class="r">Total</th><th class="r">Paid</th><th class="r">Due</th></tr></thead>
+      <tbody>{% for r in report.rows %}<tr><td>{{ r.customer_name }}</td><td>{{ r.customer_mobile }}</td><td class="r">{{ r.invoice_count }}</td><td class="r">{{ r.total_purchase_paise|inr }}</td><td class="r">{{ r.paid_paise|inr }}</td><td class="r">{{ r.balance_due_paise|inr }}</td></tr>{% endfor %}</tbody>
+      {% elif report.type == 'exchanges' %}
+      <thead><tr><th>Date</th><th>Invoice</th><th>Customer</th><th>Item</th><th class="r">Fine (g)</th><th class="r">Value</th></tr></thead>
+      <tbody>{% for r in report.rows %}<tr><td>{{ r.exchange_date|date_in }}</td><td>{{ r.invoice_number }}</td><td>{{ r.customer_name }}</td><td>{{ r.metal_type }} {{ r.description }}</td><td class="r">{{ r.fine_weight_mg|wt }}</td><td class="r">{{ r.final_value_paise|inr }}</td></tr>{% endfor %}</tbody>
+      {% elif report.type == 'inventory' %}
+      <thead><tr><th>Tag</th><th>Product</th><th>Metal/Purity</th><th class="r">Net (g)</th><th class="r">Avail Qty</th><th>Status</th></tr></thead>
+      <tbody>{% for r in report.rows %}<tr><td>{{ r.tag_number }}</td><td>{{ r.product_name }}</td><td>{{ r.metal_type }} {{ r.purity }}</td><td class="r">{{ r.net_weight_mg|wt }}</td><td class="r">{{ r.available_quantity }}</td><td>{{ r.status }}</td></tr>{% endfor %}</tbody>
+      {% endif %}
+    </table>
+    <p style="font-size:9.5px; color:#555;">Note: Cancelled invoices are excluded from active sales totals. Figures do not represent net profit. Verify GST reporting with a Chartered Accountant.</p>
+  </div>
+</body>
+</html>

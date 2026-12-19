@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ invoice.invoice_number }} — {{ shop.shop_name or 'JewelDesk' }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/print.css') }}">
+</head>
+<body>
+  <div class="print-toolbar">
+    <div class="print-toolbar-title">
+      Invoice Preview: {{ invoice.invoice_number }}
+      {% if duplicate_copy %}(DUPLICATE COPY){% endif %}
+    </div>
+    <div class="print-toolbar-actions">
+      <a href="{{ url_for('invoices.index') }}" class="tbtn">Back to Invoices</a>
+      <a href="{{ url_for('billing.index') }}" class="tbtn">New Bill</a>
+      {% if duplicate_copy %}
+        <a href="{{ url_for('invoices.print_invoice', invoice_id=invoice.id) }}" class="tbtn">Original Label</a>
+      {% else %}
+        <a href="{{ url_for('invoices.print_invoice', invoice_id=invoice.id, duplicate=1) }}" class="tbtn">Duplicate Label</a>
+      {% endif %}
+      <button type="button" class="tbtn tbtn-gold" onclick="window.print()">Print / Save as PDF</button>
+    </div>
+  </div>
+
+  <div class="sheet">
+    {% if invoice.status == 'cancelled' %}
+      <div class="cancelled-stamp">
+        CANCELLED INVOICE {% if invoice.cancelled_at %}({{ invoice.cancelled_at | dt_in }}){% endif %}
+        {% if invoice.cancel_reason %} — Reason: {{ invoice.cancel_reason }}{% endif %}
+      </div>
+    {% endif %}
+
+    <header class="inv-header">
+      <div class="inv-shop">
+        {% if shop.shop_logo %}
+          <img src="{{ url_for('auth.uploaded_file', filename=shop.shop_logo) }}" alt="Logo" class="inv-logo">
+        {% else %}
+          <img src="{{ url_for('static', filename='images/logo-default.svg') }}" alt="Logo" class="inv-logo">
+        {% endif %}
+        <div>
+          <h1>{{ shop.shop_name or 'JewelDesk Jewellery House' }}</h1>
+          {% if shop.shop_tagline %}<div class="inv-tagline">{{ shop.shop_tagline }}</div>{% endif %}
+          <div class="inv-shop-meta">
+            {% if shop.shop_address %}{{ shop.shop_address }}{% endif %}
+            {% if shop.shop_city %}, {{ shop.shop_city }}{% endif %}
+            {% if shop.shop_state %}, {{ shop.shop_state }}{% endif %}
+            {% if shop.shop_pincode %} - {{ shop.shop_pincode }}{% endif %}
+            <br>
+            {% if shop.shop_phone %}Phone: {{ shop.shop_phone }}{% endif %}
+            {% if shop.shop_email %} | Email: {{ shop.shop_email }}{% endif %}
+            {% if shop.shop_gstin %}<br><strong>GSTIN: {{ shop.shop_gstin }}</strong>{% endif %}
+            {% if shop.shop_pan %} | PAN: {{ shop.shop_pan }}{% endif %}
+            {% if shop.shop_bis_no %} | BIS Reg: {{ shop.shop_bis_no }}{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="inv-badge-box">
+        <span class="inv-doc-type">{{ 'Tax Invoice' if invoice.tax_mode != 'exempt' else 'Bill of Supply' }}</span>
+        {% if duplicate_copy %}<span class="inv-copy-label">DUPLICATE</span>{% endif %}
+        <table class="inv-meta-table">
+          <tr><td>Invoice No:</td><td>{{ invoice.invoice_number }}</td></tr>
+          <tr><td>Date:</td><td>{{ invoice.invoice_date | date_in }}</td></tr>
+          <tr><td>State:</td><td>{{ shop.shop_state or '—' }}</td></tr>
+          <tr><td>Status:</td><td>{{ invoice.status.upper() if invoice.status != 'finalized' else invoice.payment_status.replace('_',' ').upper() }}</td></tr>
+        </table>
+      </div>
+    </header>
+
+    <section class="inv-parties">
+      <div>
+        <div class="inv-party-label">Billed To</div>
+        <div class="inv-party-name">{{ invoice.customer_name }}</div>
+        {% if invoice.customer_address %}<div>{{ invoice.customer_address }}</div>{% endif %}
+        {% if invoice.customer_mobile %}<div>Mobile: {{ invoice.customer_mobile }}</div>{% endif %}
+      </div>
+      <div>
+        <div class="inv-party-label">Tax / ID Details</div>
+        <div>GSTIN: <strong>{{ invoice.customer_gstin or 'Unregistered / Consumer' }}</strong></div>
+        {% if invoice.customer_pan %}<div>PAN: <strong>{{ invoice.customer_pan }}</strong></div>{% endif %}
+        <div>Tax Mode: <strong>{{ 'Intra-State (CGST+SGST)' if invoice.tax_mode == 'intra' else ('Inter-State (IGST)' if invoice.tax_mode == 'inter' else 'Exempt') }}</strong></div>
+      </div>
+    </section>
+
+    <table class="inv-table">
+      <thead>
+        <tr>
+          <th class="c" style="width:26px;">#</th>
+          <th>Item Description</th>
+          <th class="c">HSN</th>
+          <th class="c">Purity</th>
+          <th class="c">Qty</th>
+          <th class="r">Gross (g)</th>
+          <th class="r">Net (g)</th>
+          <th class="r">Rate/g</th>
+          <th class="r">Wastage</th>
+          <th class="r">Making</th>
+          <th class="r">Other</th>
+          <th class="r">Amount (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in invoice['items'] %}
+        <tr>
+          <td class="c">{{ loop.index }}</td>
+          <td>
+            <strong>{{ it.product_name }}</strong>
+            <div class="inv-item-sub">
+              {{ it.category }}
+              {% if it.product_code %} | Tag: {{ it.product_code }}{% endif %}
+              {% if it.huid %} | HUID: {{ it.huid }}{% endif %}
+              {% if it.stone_weight_mg > 0 %} | Stone Wt: {{ it.stone_weight_mg | wt }}g{% endif %}
+              {% if it.other_deduction_mg > 0 %} | Ded: {{ it.other_deduction_mg | wt }}g{% endif %}
+              {% if it.description %}<br>{{ it.description }}{% endif %}
+            </div>
+          </td>
+          <td class="c">{{ it.hsn_code }}</td>
+          <td class="c">{{ it.metal_type }}<br>{{ it.purity }}</td>
+          <td class="c">{{ it.quantity }}</td>
+          <td class="r">{{ it.gross_weight_mg | wt }}</td>
+          <td class="r"><strong>{{ it.net_weight_mg | wt }}</strong></td>
+          <td class="r">{{ it.rate_paise_per_gram | inr }}</td>
+          <td class="r">
+            {{ it.wastage_amount_paise | inr }}
+            {% if it.wastage_bps > 0 %}<div class="inv-item-sub">{{ it.wastage_bps | bps }}%</div>{% endif %}
+          </td>
+          <td class="r">
+            {{ it.making_amount_paise | inr }}
+            <div class="inv-item-sub">
+              {% if it.making_charge_type == 'per_gram' %}{{ it.making_charge_input | inr }}/g
+              {% elif it.making_charge_type == 'percent' %}{{ it.making_charge_input | bps }}%
+              {% elif it.making_charge_type == 'per_piece' %}{{ it.making_charge_input | inr }}/pc
+              {% else %}Fixed{% endif %}
+            </div>
+          </td>
+          <td class="r">
+            {{ (it.stone_charge_paise + it.other_charge_paise) | inr }}
+            {% if it.item_discount_paise > 0 %}<div class="inv-item-sub">Disc: -{{ it.item_discount_paise | inr }}</div>{% endif %}
+          </td>
+          <td class="r"><strong>{{ it.line_total_paise | inr }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% if invoice.exchanges %}
+    <div class="inv-section-title">Old Gold / Silver Exchange Details (Separate from Taxable Sale Value)</div>
+    <table class="inv-table">
+      <thead>
+        <tr>
+          <th>Metal &amp; Description</th>
+          <th class="r">Gross (g)</th>
+          <th class="r">Ded (g)</th>
+          <th class="r">Net (g)</th>
+          <th class="r">Purity %</th>
+          <th class="r">Fine (g)</th>
+          <th class="r">Pure Rate/g</th>
+          <th class="r">Exchange Credit (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ex in invoice.exchanges %}
+        <tr>
+          <td>
+            <strong>{{ ex.metal_type }}</strong> — {{ ex.description }}
+            {% if ex.is_manual_override %}<div class="inv-item-sub">Adjusted manually{% if ex.override_reason %}: {{ ex.override_reason }}{% endif %}</div>{% endif %}
+          </td>
+          <td class="r">{{ ex.gross_weight_mg | wt }}</td>
+          <td class="r">{{ ex.deduction_weight_mg | wt }}</td>
+          <td class="r">{{ ex.net_weight_mg | wt }}</td>
+          <td class="r">{{ ex.tested_purity_bps | bps }}%</td>
+          <td class="r">{{ ex.fine_weight_mg | wt }}</td>
+          <td class="r">{{ ex.base_rate_paise_per_gram | inr }}</td>
+          <td class="r"><strong>{{ ex.final_value_paise | inr }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    <section class="inv-bottom">
+      <div>
+        <div class="inv-words-box">
+          <div class="inv-words-label">Final Payable Amount in Words</div>
+          <div class="inv-words-val">{{ amount_words }}</div>
+          {% if invoice.exchange_credit_paise > 0 %}
+            <div class="inv-item-sub" style="margin-top:4px;">Invoice Total (before exchange): {{ gross_amount_words }}</div>
+          {% endif %}
+        </div>
+
+        {% if invoice.payments %}
+        <div class="inv-section-title">Payment Details</div>
+        <table class="inv-table">
+          <thead><tr><th>Receipt</th><th>Date</th><th>Method</th><th class="r">Amount</th></tr></thead>
+          <tbody>
+            {% for p in invoice.payments %}
+            <tr>
+              <td>{{ p.receipt_number }}</td>
+              <td>{{ p.payment_date | date_in }}</td>
+              <td>{{ p.payment_method }}{% if p.reference_no %} ({{ p.reference_no }}){% endif %}{% if p.is_reversed %} [REVERSED]{% endif %}</td>
+              <td class="r">{{ p.amount_paise | inr }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+
+        {% if invoice.notes %}
+          <div style="font-size:10.5px; margin-top:6px;"><strong>Remarks:</strong> {{ invoice.notes }}</div>
+        {% endif %}
+      </div>
+
+      <div>
+        <table class="inv-totals">
+          <tr><td>Metal Value</td><td>{{ invoice.total_metal_value_paise | inr }}</td></tr>
+          {% if invoice.total_wastage_paise > 0 %}
+          <tr><td>Wastage Charges</td><td>{{ invoice.total_wastage_paise | inr }}</td></tr>
+          {% endif %}
+          <tr><td>Making Charges</td><td>{{ invoice.total_making_paise | inr }}</td></tr>
+          {% if invoice.total_stone_paise > 0 %}
+          <tr><td>Stone Charges</td><td>{{ invoice.total_stone_paise | inr }}</td></tr>
+          {% endif %}
+          {% if invoice.total_other_paise > 0 %}
+          <tr><td>Other Charges</td><td>{{ invoice.total_other_paise | inr }}</td></tr>
+          {% endif %}
+          {% if invoice.total_item_discount_paise > 0 %}
+          <tr><td>Item Discounts</td><td>-{{ invoice.total_item_discount_paise | inr }}</td></tr>
+          {% endif %}
+          <tr><td><strong>Subtotal</strong></td><td><strong>{{ invoice.subtotal_paise | inr }}</strong></td></tr>
+          {% if invoice.bill_discount_paise > 0 %}
+          <tr><td>Discount</td><td>-{{ invoice.bill_discount_paise | inr }}</td></tr>
+          {% endif %}
+          <tr><td><strong>Taxable Value</strong></td><td><strong>{{ invoice.taxable_amount_paise | inr }}</strong></td></tr>
+          {% if invoice.tax_mode == 'intra' %}
+            <tr><td>CGST @ {{ invoice.cgst_bps | bps }}%</td><td>{{ invoice.cgst_paise | inr }}</td></tr>
+            <tr><td>SGST @ {{ invoice.sgst_bps | bps }}%</td><td>{{ invoice.sgst_paise | inr }}</td></tr>
+          {% elif invoice.tax_mode == 'inter' %}
+            <tr><td>IGST @ {{ invoice.igst_bps | bps }}%</td><td>{{ invoice.igst_paise | inr }}</td></tr>
+          {% endif %}
+          {% if invoice.round_off_paise != 0 %}
+            <tr><td>Round Off</td><td>{{ invoice.round_off_paise | inr }}</td></tr>
+          {% endif %}
+          <tr class="grand"><td>Total Invoice Amount</td><td>{{ invoice.total_invoice_paise | inr }}</td></tr>
+          {% if invoice.exchange_credit_paise > 0 %}
+            <tr class="exch"><td>Less: Old Metal Exchange</td><td>-{{ invoice.exchange_credit_paise | inr }}</td></tr>
+          {% endif %}
+          <tr class="payable"><td>Final Payable</td><td>{{ invoice.final_payable_paise | inr }}</td></tr>
+          {% if invoice.calculation_snapshot.get('exchange_excess_paise', 0) > 0 %}
+            <tr class="exch"><td>Excess Credit / Refundable</td><td>{{ invoice.calculation_snapshot.get('exchange_excess_paise', 0) | inr }}</td></tr>
+          {% endif %}
+          <tr><td>Amount Received</td><td>{{ invoice.amount_paid_paise | inr }}</td></tr>
+          <tr><td><strong>Balance Due</strong></td><td><strong>{{ invoice.balance_due_paise | inr }}</strong></td></tr>
+          {% if invoice.change_returned_paise > 0 %}
+            <tr><td>Change Returned</td><td>{{ invoice.change_returned_paise | inr }}</td></tr>
+          {% endif %}
+        </table>
+      </div>
+    </section>
+
+    {% if shop.invoice_terms %}
+    <div class="inv-terms"><strong>Terms &amp; Conditions:</strong>
+{{ shop.invoice_terms }}</div>
+    {% endif %}
+
+    <div class="inv-signatures">
+      <div class="sig-box">Customer Signature</div>
+      <div class="sig-box">For {{ shop.shop_name or 'JewelDesk Jewellery House' }} — Authorized Signatory</div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block page_title %}{% if detail %}Customer Ledger{% else %}Customers{% endif %}{% endblock %}
+
+{% block content %}
+{% if detail %}
+  {% set c = detail.customer %}
+  {% set st = detail.stats %}
+  <div class="mb-16" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <a href="{{ url_for('customers.index') }}" class="btn btn-outline btn-sm">
+      <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-arrow-left"/></svg>
+      <span>Back to Customers</span>
+    </a>
+    <div class="btn-group">
+      <a href="{{ url_for('customers.statement', customer_id=c.id) }}" class="btn btn-outline btn-sm">
+        <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-print"/></svg>
+        <span>Print Statement</span>
+      </a>
+      <button type="button" class="btn btn-outline btn-sm" onclick="openEditCustomer()">Edit Details</button>
+      <a href="{{ url_for('billing.index', customer_id=c.id) }}" class="btn btn-primary btn-sm">New Bill</a>
+    </div>
+  </div>
+
+  <div class="card card-pad mb-20">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+      <div>
+        <h2 style="margin:0; font-family:var(--font-serif); color:var(--emerald);">{{ c.full_name }}</h2>
+        <div class="muted" style="font-size:13px; margin-top:4px;">
+          {{ c.customer_code }}
+          {% if c.mobile %} &middot; {{ c.mobile }}{% endif %}
+          {% if c.email %} &middot; {{ c.email }}{% endif %}
+          {% if c.address %}<br>{{ c.address }}{% endif %}
+          {% if c.gstin %}<br>GSTIN: <strong>{{ c.gstin }}</strong>{% endif %}
+          {% if c.pan %} &middot; PAN: <strong>{{ c.pan }}</strong>{% endif %}
+        </div>
+      </div>
+      {% if st.last_purchase_date %}
+        <span class="badge badge-gold">Last Purchase: {{ st.last_purchase_date | date_in }}</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="kpi-grid mb-20">
+    <div class="kpi-card"><div class="kpi-label">Total Purchases</div><div class="kpi-value">{{ st.total_purchases_paise | inr }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Total Paid</div><div class="kpi-value text-success">{{ st.total_paid_paise | inr }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Outstanding Balance</div><div class="kpi-value {{ 'text-danger' if st.balance_due_paise > 0 }}">{{ st.balance_due_paise | inr }}</div></div>
+    <div class="kpi-card kpi-gold"><div class="kpi-label">Exchange Credits</div><div class="kpi-value">{{ st.exchange_credit_paise | inr }}</div></div>
+  </div>
+
+  <div class="stack-lg">
+    <div class="card">
+      <div class="card-header"><h3 class="card-title">Purchase History</h3></div>
+      {% if detail.invoices %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Invoice No</th><th>Date</th><th class="num">Total</th><th class="num">Exchange</th><th class="num">Payable</th><th class="num">Due</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {% for inv in detail.invoices %}
+            <tr>
+              <td class="fw-600">{{ inv.invoice_number }}</td>
+              <td>{{ inv.invoice_date | date_in }}</td>
+              <td class="num">{{ inv.total_invoice_paise | inr }}</td>
+              <td class="num">{{ inv.exchange_credit_paise | inr }}</td>
+              <td class="num fw-600">{{ inv.final_payable_paise | inr }}</td>
+              <td class="num {{ 'text-danger fw-600' if inv.balance_due_paise > 0 }}">{{ inv.balance_due_paise | inr }}</td>
+              <td><span class="badge badge-{{ 'cancelled' if inv.status == 'cancelled' else ('paid' if inv.payment_status == 'paid' else ('partial' if inv.payment_status == 'partially_paid' else 'unpaid')) }}">{{ inv.status if inv.status == 'cancelled' else inv.payment_status.replace('_',' ').title() }}</span></td>
+              <td class="center"><a href="{{ url_for('invoices.print_invoice', invoice_id=inv.id) }}" class="btn btn-outline btn-sm">Print</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<div class="empty-state"><p>No purchases recorded yet.</p></div>{% endif %}
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">Payment History</h3></div>
+        {% if detail.payments %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Receipt</th><th>Date</th><th>Method</th><th class="num">Amount</th></tr></thead>
+            <tbody>
+              {% for p in detail.payments %}
+              <tr>
+                <td>{{ p.receipt_number }}<div class="muted" style="font-size:11.5px;">{{ p.invoice_number }}</div></td>
+                <td>{{ p.payment_date | date_in }}</td>
+                <td>{{ p.payment_method }}{% if p.is_reversed %} <span class="badge badge-cancelled">Reversed</span>{% endif %}</td>
+                <td class="num fw-600">{{ p.amount_paise | inr }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="empty-state"><p>No payments yet.</p></div>{% endif %}
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">Old Metal Exchange History</h3></div>
+        {% if detail.exchanges %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Item</th><th>Date</th><th class="num">Fine Wt</th><th class="num">Credit</th></tr></thead>
+            <tbody>
+              {% for ex in detail.exchanges %}
+              <tr>
+                <td>{{ ex.metal_type }} — {{ ex.description }}<div class="muted" style="font-size:11.5px;">{{ ex.invoice_number }}</div></td>
+                <td>{{ ex.exchange_date | date_in }}</td>
+                <td class="num">{{ ex.fine_weight_mg | wt }} g</td>
+                <td class="num fw-600">{{ ex.final_value_paise | inr }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="empty-state"><p>No old metal exchanges yet.</p></div>{% endif %}
+      </div>
+    </div>
+  </div>
+{% else %}
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">{{ 'Archived Customers' if show_archived else 'Customer Directory' }}</h2>
+      <div class="btn-group">
+        {% if show_archived %}
+          <a href="{{ url_for('customers.index') }}" class="btn btn-outline btn-sm">Active Customers</a>
+        {% else %}
+          <a href="{{ url_for('customers.index', archived=1) }}" class="btn btn-outline btn-sm">Archived</a>
+        {% endif %}
+        <button type="button" class="btn btn-primary btn-sm" onclick="openAddCustomer()">
+          <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-plus"/></svg>
+          <span>Add Customer</span>
+        </button>
+      </div>
+    </div>
+    <form class="filter-bar" method="get" action="{{ url_for('customers.index') }}">
+      {% if show_archived %}<input type="hidden" name="archived" value="1">{% endif %}
+      <div class="field field-grow">
+        <label>Search Customer</label>
+        <input name="q" value="{{ q }}" placeholder="Name, mobile number, or customer ID">
+      </div>
+      <button type="submit" class="btn btn-outline">Search</button>
+      {% if q %}<a href="{{ url_for('customers.index') }}" class="btn btn-outline">Clear</a>{% endif %}
+    </form>
+
+    {% if customers %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th>Mobile</th>
+            <th class="num">Bills</th>
+            <th class="num">Total Purchases</th>
+            <th class="num">Paid</th>
+            <th class="num">Balance Due</th>
+            <th>Last Purchase</th>
+            <th class="center">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in customers %}
+          <tr>
+            <td>
+              <a href="{{ url_for('customers.detail', customer_id=c.id) }}" class="fw-600">{{ c.full_name }}</a>
+              <div class="muted" style="font-size:11.5px;">{{ c.customer_code }}</div>
+            </td>
+            <td>{{ c.mobile or '—' }}</td>
+            <td class="num">{{ c.invoice_count }}</td>
+            <td class="num">{{ c.total_purchases_paise | inr }}</td>
+            <td class="num">{{ c.total_paid_paise | inr }}</td>
+            <td class="num {{ 'text-danger fw-700' if c.balance_due_paise > 0 }}">{{ c.balance_due_paise | inr }}</td>
+            <td>{{ c.last_purchase_date | date_in if c.last_purchase_date else '—' }}</td>
+            <td class="center" style="white-space:nowrap;">
+              <a href="{{ url_for('customers.detail', customer_id=c.id) }}" class="btn btn-outline btn-sm">Ledger</a>
+              <form method="post" action="{{ url_for('customers.toggle_archive', customer_id=c.id) }}" style="display:inline;"
+                    data-confirm="{{ 'Restore this customer?' if show_archived else 'Archive this customer? Historical invoices will remain intact.' }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="{{ 'restore' if show_archived else 'archive' }}">
+                <button type="submit" class="btn btn-outline btn-sm">{{ 'Restore' if show_archived else 'Archive' }}</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-customers"/></svg>
+      <h4>No Customers Found</h4>
+      <p>Add your regular customers to track purchase history, ledgers, and pending balances.</p>
+      <button type="button" class="btn btn-primary" onclick="openAddCustomer()">Add First Customer</button>
+    </div>
+    {% endif %}
+  </div>
+{% endif %}
+
+<!-- Customer Add/Edit Modal -->
+<div class="modal-backdrop" id="customerModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="customerModalTitle">Add Customer</h3>
+      <button type="button" class="toast-close" onclick="JewelDesk.closeModal('customerModal')" style="font-size:20px;">&times;</button>
+    </div>
+    <form method="post" action="{{ url_for('customers.save') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="customer_id" id="cmId" value="">
+      <div class="modal-body">
+        <div class="form-grid-2">
+          <div class="field span-2"><label>Full Name *</label><input name="full_name" id="cmName" required></div>
+          <div class="field"><label>Mobile Number</label><input name="mobile" id="cmMobile"></div>
+          <div class="field"><label>Alternate Number</label><input name="alt_mobile" id="cmAlt"></div>
+          <div class="field span-2"><label>Address</label><textarea name="address" id="cmAddress"></textarea></div>
+          <div class="field"><label>Email (Optional)</label><input type="email" name="email" id="cmEmail"></div>
+          <div class="field"><label>GSTIN (Optional)</label><input name="gstin" id="cmGstin"></div>
+          <div class="field"><label>PAN (Only when needed)</label><input name="pan" id="cmPan"></div>
+          <div class="field"><label>Notes</label><input name="notes" id="cmNotes"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" onclick="JewelDesk.closeModal('customerModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Customer</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function openAddCustomer() {
+    document.getElementById("customerModalTitle").textContent = "Add Customer";
+    ["cmId","cmName","cmMobile","cmAlt","cmAddress","cmEmail","cmGstin","cmPan","cmNotes"].forEach((id) => document.getElementById(id).value = "");
+    JewelDesk.openModal("customerModal");
+  }
+  {% if detail %}
+  const CUR_CUST = {{ detail.customer | tojson }};
+  function openEditCustomer() {
+    document.getElementById("customerModalTitle").textContent = "Edit Customer";
+    document.getElementById("cmId").value = CUR_CUST.id;
+    document.getElementById("cmName").value = CUR_CUST.full_name || "";
+    document.getElementById("cmMobile").value = CUR_CUST.mobile || "";
+    document.getElementById("cmAlt").value = CUR_CUST.alt_mobile || "";
+    document.getElementById("cmAddress").value = CUR_CUST.address || "";
+    document.getElementById("cmEmail").value = CUR_CUST.email || "";
+    document.getElementById("cmGstin").value = CUR_CUST.gstin || "";
+    document.getElementById("cmPan").value = CUR_CUST.pan || "";
+    document.getElementById("cmNotes").value = CUR_CUST.notes || "";
+    JewelDesk.openModal("customerModal");
+  }
+  {% endif %}
+</script>
+{% endblock %}

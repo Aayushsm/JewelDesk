@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — {{ shop_settings.shop_name or 'JewelDesk' }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-page">
+  <div class="auth-card">
+    <div class="auth-brand">
+      {% if shop_settings.shop_logo %}
+        <img src="{{ url_for('auth.uploaded_file', filename=shop_settings.shop_logo) }}" alt="Logo">
+      {% else %}
+        <img src="{{ url_for('static', filename='images/logo-default.svg') }}" alt="JewelDesk">
+      {% endif %}
+      <h1>{{ shop_settings.shop_name or 'JewelDesk' }}</h1>
+      <p>JewelDesk Offline Billing &amp; Management</p>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="banner {{ 'banner-danger' if category == 'error' else 'banner-info' }} mb-16">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <form method="post" action="{{ request.full_path if request.args.get('next') else url_for('auth.login') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="stack-md">
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" required autofocus autocomplete="username" placeholder="Enter username">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input type="password" id="password" name="password" required autocomplete="current-password" placeholder="Enter password">
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg btn-block mt-12">Sign In</button>
+      </div>
+    </form>
+  </div>
+</body>
+</html>

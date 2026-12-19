@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>First-Time Setup — JewelDesk</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-page">
+  <div class="auth-card auth-card-wide">
+    <div class="auth-brand">
+      <img src="{{ url_for('static', filename='images/logo-default.svg') }}" alt="JewelDesk">
+      <h1>Welcome to JewelDesk</h1>
+      <p>Set up your jewellery shop profile and create your private login password. All data stays offline on this computer.</p>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="banner banner-danger mb-16">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <form method="post" action="{{ url_for('auth.setup') }}" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid-2">
+        <div class="field span-2">
+          <label for="shop_name">Shop Name *</label>
+          <input id="shop_name" name="shop_name" required placeholder="e.g. Shree Laxmi Jewellers" value="{{ form.get('shop_name', '') }}">
+        </div>
+        <div class="field">
+          <label for="shop_phone">Contact Number</label>
+          <input id="shop_phone" name="shop_phone" placeholder="e.g. 98200 12345" value="{{ form.get('shop_phone', '') }}">
+        </div>
+        <div class="field">
+          <label for="shop_state">State</label>
+          <select id="shop_state" name="shop_state">
+            {% for st in states %}
+              <option value="{{ st }}" {% if form.get('shop_state', 'Maharashtra') == st %}selected{% endif %}>{{ st }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field span-2">
+          <label for="shop_address">Shop Address</label>
+          <textarea id="shop_address" name="shop_address" placeholder="Street, Market, City, PIN Code">{{ form.get('shop_address', '') }}</textarea>
+        </div>
+        <div class="field">
+          <label for="shop_gstin">GSTIN (Optional)</label>
+          <input id="shop_gstin" name="shop_gstin" placeholder="27AAAAA0000A1Z5" value="{{ form.get('shop_gstin', '') }}">
+        </div>
+        <div class="field">
+          <label for="invoice_prefix">Invoice Prefix</label>
+          <input id="invoice_prefix" name="invoice_prefix" value="{{ form.get('invoice_prefix', 'JD') }}" maxlength="10">
+        </div>
+        <div class="field span-2">
+          <label for="shop_logo">Shop Logo (Optional — PNG, JPG, WEBP, SVG)</label>
+          <input type="file" id="shop_logo" name="shop_logo" accept=".png,.jpg,.jpeg,.webp,.svg">
+        </div>
+        <div class="field span-2" style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 4px;">
+          <strong style="color: var(--emerald);">Create Owner Login</strong>
+          <span class="field-hint">There is no default password. Choose a password you will remember.</span>
+        </div>
+        <div class="field">
+          <label for="display_name">Your Name</label>
+          <input id="display_name" name="display_name" value="{{ form.get('display_name', 'Shop Owner') }}">
+        </div>
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" required value="{{ form.get('username', 'admin') }}">
+        </div>
+        <div class="field">
+          <label for="password">Password (min 6 characters) *</label>
+          <input type="password" id="password" name="password" required minlength="6" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label for="confirm_password">Confirm Password *</label>
+          <input type="password" id="confirm_password" name="confirm_password" required minlength="6" autocomplete="new-password">
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-lg btn-block mt-16">Complete Setup &amp; Open JewelDesk</button>
+    </form>
+  </div>
+</body>
+</html>
