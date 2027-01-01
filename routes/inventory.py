@@ -10,7 +10,7 @@ from database import get_all_categories, get_conn, log_audit, now_iso
 from services.formatting import grams_to_mg, percent_to_bps, rupees_to_paise
 from services.inventory_service import generate_tag_number, get_inventory_summary
 from services.rate_service import get_all_purities
-from services.security import admin_required, login_required
+from services.security import admin_required, login_required, save_stock_photo
 
 inventory_bp = Blueprint("inventory", __name__)
 
@@ -90,6 +90,9 @@ def save():
     supplier_name = request.form.get("supplier_name", "").strip()
     notes = request.form.get("notes", "").strip()
     making_type = request.form.get("default_making_type", "per_gram").strip()
+    vendor_making_type = request.form.get("vendor_making_type", "per_gram").strip()
+    if vendor_making_type not in ("per_gram", "fixed", "percent", "per_piece"):
+        vendor_making_type = "per_gram"
 
     if not product_name:
         flash("Product name is required.", "error")
@@ -108,6 +111,17 @@ def save():
         making_val_paise = percent_to_bps(request.form.get("default_making_value", 0)) if making_type == "percent" else rupees_to_paise(request.form.get("default_making_value", 0))
         wastage_bps = percent_to_bps(request.form.get("default_wastage_percent", 0))
         stone_charge_paise = rupees_to_paise(request.form.get("default_stone_charge", 0))
+        vendor_wastage_bps = percent_to_bps(request.form.get("vendor_wastage_percent", 0))
+        vendor_making_val_paise = (
+            percent_to_bps(request.form.get("vendor_making_value", 0))
+            if vendor_making_type == "percent"
+            else rupees_to_paise(request.form.get("vendor_making_value", 0))
+        )
+        photo_file = request.files.get("photo")
+        new_photo_filename = None
+        if photo_file and photo_file.filename:
+            new_photo_filename = save_stock_photo(photo_file)
+        remove_photo = request.form.get("remove_photo") == "1"
 
         now = now_iso()
         with get_conn() as conn:
@@ -121,6 +135,15 @@ def save():
                 else:
                     tag_number = generate_tag_number(conn, category, product_name)
             if item_id:
+                existing_row = conn.execute(
+                    "SELECT photo_filename FROM inventory_items WHERE id = ?",
+                    (int(item_id),),
+                ).fetchone()
+                final_photo = (
+                    new_photo_filename
+                    if new_photo_filename is not None
+                    else ("" if remove_photo else (existing_row["photo_filename"] if existing_row else ""))
+                )
                 status = "available" if avail_qty > 0 else "sold"
                 conn.execute(
                     """
@@ -130,7 +153,9 @@ def save():
                         quantity = ?, available_quantity = ?, purchase_cost_paise = ?,
                         default_making_type = ?, default_making_value_paise = ?,
                         default_wastage_bps = ?, default_stone_charge_paise = ?,
-                        hsn_code = ?, huid = ?, supplier_name = ?, status = ?, notes = ?, updated_at = ?
+                        vendor_wastage_bps = ?, vendor_making_type = ?, vendor_making_value_paise = ?,
+                        hsn_code = ?, huid = ?, supplier_name = ?, status = ?, notes = ?,
+                        photo_filename = ?, updated_at = ?
                     WHERE id = ?
                     """,
                     (
@@ -138,7 +163,9 @@ def save():
                         gross_mg, stone_mg, other_mg, net_mg,
                         qty, avail_qty, purchase_cost_paise,
                         making_type, making_val_paise, wastage_bps, stone_charge_paise,
-                        hsn_code, huid, supplier_name, status, notes, now, int(item_id),
+                        vendor_wastage_bps, vendor_making_type, vendor_making_val_paise,
+                        hsn_code, huid, supplier_name, status, notes,
+                        final_photo, now, int(item_id),
                     ),
                 )
                 log_audit(conn, "update", "inventory", item_id, f"Updated tag {tag_number}")
@@ -152,15 +179,17 @@ def save():
                         quantity, available_quantity, purchase_cost_paise,
                         default_making_type, default_making_value_paise,
                         default_wastage_bps, default_stone_charge_paise,
-                        hsn_code, huid, supplier_name, status, notes, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', ?, ?, ?)
+                        vendor_wastage_bps, vendor_making_type, vendor_making_value_paise,
+                        hsn_code, huid, supplier_name, status, notes, photo_filename, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', ?, ?, ?, ?)
                     """,
                     (
                         tag_number, product_name, category, metal_type, purity,
                         gross_mg, stone_mg, other_mg, net_mg,
                         qty, qty, purchase_cost_paise,
                         making_type, making_val_paise, wastage_bps, stone_charge_paise,
-                        hsn_code, huid, supplier_name, notes, now, now,
+                        vendor_wastage_bps, vendor_making_type, vendor_making_val_paise,
+                        hsn_code, huid, supplier_name, notes, new_photo_filename or "", now, now,
                     ),
                 )
                 conn.execute(

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ purchase.purchase_number }} — {{ shop.shop_name or 'JewelDesk' }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/print.css') }}">
+</head>
+<body>
+  <div class="print-toolbar">
+    <div class="print-toolbar-title">URD Purchase Voucher: {{ purchase.purchase_number }}</div>
+    <div class="print-toolbar-actions">
+      <a href="{{ url_for('urd.index') }}" class="tbtn">Back to URD Purchase</a>
+      <button type="button" class="tbtn tbtn-gold" onclick="window.print()">Print / Save as PDF</button>
+    </div>
+  </div>
+
+  <div class="sheet">
+    {% if purchase.status == 'cancelled' %}
+      <div class="cancelled-stamp">
+        CANCELLED VOUCHER {% if purchase.cancelled_at %}({{ purchase.cancelled_at | dt_in }}){% endif %}
+        {% if purchase.cancel_reason %} — Reason: {{ purchase.cancel_reason }}{% endif %}
+      </div>
+    {% endif %}
+
+    <header class="inv-header">
+      <div class="inv-shop">
+        {% if shop.shop_logo %}
+          <img src="{{ url_for('auth.uploaded_file', filename=shop.shop_logo) }}" alt="Logo" class="inv-logo">
+        {% else %}
+          <img src="{{ url_for('static', filename='images/logo-default.svg') }}" alt="Logo" class="inv-logo">
+        {% endif %}
+        <div>
+          <h1>{{ shop.shop_name or 'JewelDesk Jewellery House' }}</h1>
+          {% if shop.shop_tagline %}<div class="inv-tagline">{{ shop.shop_tagline }}</div>{% endif %}
+          <div class="inv-shop-meta">
+            {% if shop.shop_address %}{{ shop.shop_address }}{% endif %}
+            {% if shop.shop_city %}, {{ shop.shop_city }}{% endif %}
+            {% if shop.shop_state %}, {{ shop.shop_state }}{% endif %}
+            {% if shop.shop_phone %}<br>Phone: {{ shop.shop_phone }}{% endif %}
+            {% if shop.shop_gstin %} | GSTIN: <strong>{{ shop.shop_gstin }}</strong>{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="inv-badge-box">
+        <span class="inv-doc-type">URD Purchase Voucher</span>
+        <table class="inv-meta-table">
+          <tr><td>Voucher No:</td><td>{{ purchase.purchase_number }}</td></tr>
+          <tr><td>Date:</td><td>{{ purchase.purchase_date | date_in }}</td></tr>
+          <tr><td>Mode:</td><td>{{ purchase.payment_method }}</td></tr>
+          <tr><td>Status:</td><td>{{ purchase.status.upper() }}</td></tr>
+        </table>
+      </div>
+    </header>
+
+    <section class="inv-parties">
+      <div>
+        <div class="inv-party-label">Purchased From (Seller)</div>
+        <div class="inv-party-name">{{ purchase.seller_name }}</div>
+        {% if purchase.seller_address %}<div>{{ purchase.seller_address }}</div>{% endif %}
+        {% if purchase.seller_mobile %}<div>Mobile: {{ purchase.seller_mobile }}</div>{% endif %}
+      </div>
+      <div>
+        <div class="inv-party-label">Seller ID / Payment Info</div>
+        <div>ID / PAN: <strong>{{ purchase.seller_id_proof or '—' }}</strong></div>
+        <div>Payment Mode: <strong>{{ purchase.payment_method }}</strong></div>
+        {% if purchase.reference_no %}<div>Reference / UTR: <strong>{{ purchase.reference_no }}</strong></div>{% endif %}
+      </div>
+    </section>
+
+    <table class="inv-table">
+      <thead>
+        <tr>
+          <th>Metal &amp; Item Description</th>
+          <th class="r">Gross (g)</th>
+          <th class="r">Ded (g)</th>
+          <th class="r">Net (g)</th>
+          <th class="r">Purity %</th>
+          <th class="r">Fine (g)</th>
+          <th class="r">Rate/g (₹)</th>
+          <th class="r">Payout (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <strong>{{ purchase.metal_type }}</strong> — {{ purchase.description or ('Old ' ~ purchase.metal_type) }}
+            {% if purchase.is_manual_override %}
+              <div class="inv-item-sub">Manually adjusted{% if purchase.override_reason %}: {{ purchase.override_reason }}{% endif %}</div>
+            {% endif %}
+            {% if purchase.deduction_bps > 0 or purchase.additional_deduction_paise > 0 %}
+              <div class="inv-item-sub">
+                {% if purchase.deduction_bps > 0 %}Deduction: {{ purchase.deduction_bps | bps }}%{% endif %}
+                {% if purchase.additional_deduction_paise > 0 %} | Add. Ded: {{ purchase.additional_deduction_paise | inr }}{% endif %}
+              </div>
+            {% endif %}
+          </td>
+          <td class="r">{{ purchase.gross_weight_mg | wt }}</td>
+          <td class="r">{{ purchase.deduction_weight_mg | wt }}</td>
+          <td class="r">{{ purchase.net_weight_mg | wt }}</td>
+          <td class="r">{{ purchase.tested_purity_bps | bps }}%</td>
+          <td class="r"><strong>{{ purchase.fine_weight_mg | wt }}</strong></td>
+          <td class="r">{{ purchase.base_rate_paise_per_gram | inr }}</td>
+          <td class="r"><strong>{{ purchase.final_payout_paise | inr }}</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <section class="inv-bottom">
+      <div>
+        <div class="inv-words-box">
+          <div class="inv-words-label">Total Paid in Words</div>
+          <div class="inv-words-val">{{ amount_words }}</div>
+        </div>
+        {% if purchase.notes %}
+          <div style="font-size:10.5px; margin-top:6px;"><strong>Remarks:</strong> {{ purchase.notes }}</div>
+        {% endif %}
+      </div>
+      <div>
+        <table class="inv-totals">
+          <tr><td>Calculated Value</td><td>{{ purchase.calculated_value_paise | inr }}</td></tr>
+          <tr class="payable"><td>Final Payout Paid</td><td>{{ purchase.final_payout_paise | inr }}</td></tr>
+        </table>
+      </div>
+    </section>
+
+    <div class="inv-terms">
+      <strong>Declaration:</strong> I hereby confirm that the old jewellery/metal described above belongs to me and I have received the full payout amount via {{ purchase.payment_method }}.
+    </div>
+
+    <div class="inv-signatures">
+      <div class="sig-box">Seller Signature</div>
+      <div class="sig-box">For {{ shop.shop_name or 'JewelDesk Jewellery House' }} — Authorized Signatory</div>
+    </div>
+  </div>
+</body>
+</html>

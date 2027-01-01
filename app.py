@@ -25,6 +25,7 @@ from routes.rates import rates_bp
 from routes.reports import reports_bp
 from routes.settings import settings_bp
 from routes.tags import tags_bp
+from routes.urd import urd_bp
 from services.backup_service import maybe_run_auto_backup
 from services.formatting import (
     amount_in_words_inr,
@@ -124,6 +125,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(rates_bp)
     app.register_blueprint(billing_bp)
+    app.register_blueprint(urd_bp)
     app.register_blueprint(invoices_bp)
     app.register_blueprint(customers_bp)
     app.register_blueprint(inventory_bp)

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
+from urllib.parse import quote
+
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 from config import PAYMENT_METHODS
 from database import get_conn, today_iso
-from services.formatting import amount_in_words_inr
+from services.formatting import amount_in_words_inr, format_date_in, format_inr, format_weight
 from services.invoice_service import cancel_invoice, duplicate_invoice_as_draft, get_invoice_full
 from services.security import admin_required, login_required
 
@@ -97,13 +100,54 @@ def print_invoice(invoice_id: int):
 
     words = amount_in_words_inr(int(inv["final_payable_paise"]))
     gross_words = amount_in_words_inr(int(inv["total_invoice_paise"]))
+
+    # Build zero-API wa.me deep link with formatted invoice summary.
+    digits = re.sub(r"\D", "", str(inv.get("customer_mobile") or ""))
+    if len(digits) == 10:
+        wa_phone = "91" + digits
+    elif len(digits) == 11 and digits.startswith("0"):
+        wa_phone = "91" + digits[1:]
+    else:
+        wa_phone = digits
+
+    shop_snap = inv["shop_snapshot"] or {}
+    shop_name = shop_snap.get("shop_name") or "JewelDesk Jewellery House"
+    lines = [
+        f"Hello {inv['customer_name']},",
+        "",
+        f"Thank you for shopping at {shop_name}!",
+        f"Invoice No: {inv['invoice_number']}",
+        f"Date: {format_date_in(inv['invoice_date'])}",
+        "Items:",
+    ]
+    for it in inv["items"]:
+        lines.append(
+            f"- {it['product_name']} ({it['purity']}, Net {format_weight(it['net_weight_mg'])}g) - {format_inr(it['line_total_paise'])}"
+        )
+    lines.append(f"Total Invoice: {format_inr(inv['total_invoice_paise'])}")
+    if int(inv.get("exchange_credit_paise") or 0) > 0:
+        lines.append(f"Old Metal Exchange: -{format_inr(inv['exchange_credit_paise'])}")
+    lines.append(f"Final Payable: {format_inr(inv['final_payable_paise'])}")
+    lines.append(f"Amount Paid: {format_inr(inv['amount_paid_paise'])}")
+    if int(inv.get("balance_due_paise") or 0) > 0:
+        lines.append(f"Balance Due: {format_inr(inv['balance_due_paise'])}")
+    lines.append("")
+    lines.append(f"Regards,\n{shop_name}")
+    if shop_snap.get("shop_phone"):
+        lines.append(shop_snap["shop_phone"])
+
+    wa_text = quote("\n".join(lines), safe="")
+    wa_url = f"https://wa.me/{wa_phone}?text={wa_text}" if wa_phone else f"https://wa.me/?text={wa_text}"
+
     return render_template(
         "invoice_print.html",
         invoice=inv,
-        shop=inv["shop_snapshot"],
+        shop=shop_snap,
         duplicate_copy=duplicate_copy,
         amount_words=words,
         gross_amount_words=gross_words,
+        wa_url=wa_url,
+        wa_has_phone=bool(wa_phone),
     )
 
 

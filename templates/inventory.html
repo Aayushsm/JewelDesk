@@ -88,8 +88,18 @@
           <td style="text-align:center;"><input type="checkbox" class="stock-tag-check" value="{{ it.id }}" aria-label="Select {{ it.tag_number }}" style="width:15px; height:15px; margin:0; vertical-align:middle; accent-color:var(--emerald);"></td>
           <td class="fw-700">{{ it.tag_number }}</td>
           <td>
-            {{ it.product_name }}
-            <div class="muted" style="font-size:11.5px;">{{ it.category }}{% if it.supplier_name %} &middot; {{ it.supplier_name }}{% endif %}</div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              {% if it.photo_filename %}
+                <img src="{{ url_for('auth.uploaded_file', filename=it.photo_filename) }}"
+                     alt="{{ it.product_name }}"
+                     onclick="openPhotoModal(this.src, '{{ it.tag_number }} — {{ it.product_name | e }}')"
+                     style="width:40px; height:40px; object-fit:cover; border-radius:7px; border:1px solid var(--border); cursor:pointer; flex-shrink:0;">
+              {% endif %}
+              <div>
+                {{ it.product_name }}
+                <div class="muted" style="font-size:11.5px;">{{ it.category }}{% if it.supplier_name %} &middot; {{ it.supplier_name }}{% endif %}</div>
+              </div>
+            </div>
           </td>
           <td>{{ it.metal_type }} {{ it.purity }}</td>
           <td class="num">{{ it.gross_weight_mg | wt }} / <strong>{{ it.net_weight_mg | wt }}</strong></td>
@@ -171,7 +181,7 @@
       <h3 id="stockModalTitle">Add Jewellery Stock</h3>
       <button type="button" class="toast-close" onclick="JewelDesk.closeModal('stockModal')" style="font-size:20px;">&times;</button>
     </div>
-    <form method="post" action="{{ url_for('inventory.save') }}">
+    <form method="post" action="{{ url_for('inventory.save') }}" enctype="multipart/form-data">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="item_id" id="stId" value="">
       <div class="modal-body">
@@ -213,10 +223,28 @@
           <div class="field"><label for="stHuid">HUID (Optional)</label><input name="huid" id="stHuid" placeholder="6-digit BIS HUID"></div>
         </div>
 
-        <div class="modal-section-title">Supplier &amp; Notes</div>
+        <div class="modal-section-title">Vendor Charges (Cost Reference)</div>
+        <div class="form-grid-3" style="align-items:end;">
+          <div class="field"><label for="stVendorWastage">Vendor Wastage (%)</label><input type="number" step="0.01" min="0" name="vendor_wastage_percent" id="stVendorWastage" value="0"></div>
+          <div class="field"><label for="stVendorMkType">Vendor Making Type</label><select name="vendor_making_type" id="stVendorMkType"><option value="per_gram">Per Gram</option><option value="fixed">Fixed</option><option value="percent">Percent</option><option value="per_piece">Per Piece</option></select></div>
+          <div class="field"><label for="stVendorMkVal">Vendor Making Value</label><input type="number" step="0.01" min="0" name="vendor_making_value" id="stVendorMkVal" value="0"></div>
+        </div>
+
+        <div class="modal-section-title">Item Photo, Supplier &amp; Notes</div>
         <div class="form-grid-3" style="align-items:end;">
           <div class="field span-2"><label for="stSupplier">Supplier Name (Optional)</label><input name="supplier_name" id="stSupplier" placeholder="Karigar / Wholesaler name"></div>
           <div class="field"><label for="stNotes">Notes</label><input name="notes" id="stNotes" placeholder="Optional note"></div>
+          <div class="field span-2">
+            <label for="stPhoto">Item Photo (PNG, JPG, WEBP — max 3 MB)</label>
+            <input type="file" name="photo" id="stPhoto" accept=".png,.jpg,.jpeg,.webp" onchange="previewStockPhoto(this)">
+            <label class="check-row" id="stRemovePhotoWrap" style="display:none; font-size:12px; margin-top:4px;">
+              <input type="checkbox" name="remove_photo" id="stRemovePhoto" value="1">
+              <span>Remove current photo</span>
+            </label>
+          </div>
+          <div class="field" style="align-items:flex-end;">
+            <img id="stPhotoPreview" src="" alt="Preview" style="display:none; width:64px; height:64px; object-fit:cover; border-radius:8px; border:1px solid var(--border-strong);">
+          </div>
         </div>
       </div>
       <div class="modal-foot">
@@ -224,6 +252,19 @@
         <button type="submit" class="btn btn-primary">Save Stock Item</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- Stock Photo Lightbox Modal -->
+<div class="modal-backdrop" id="photoModal">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-head">
+      <h3 id="photoModalTitle">Item Photo</h3>
+      <button type="button" class="toast-close" onclick="JewelDesk.closeModal('photoModal')" style="font-size:20px;">&times;</button>
+    </div>
+    <div class="modal-body" style="text-align:center;">
+      <img id="photoModalImg" src="" alt="Stock Item" style="max-width:100%; max-height:65vh; border-radius:10px; border:1px solid var(--border);">
+    </div>
   </div>
 </div>
 {% endblock %}
@@ -345,12 +386,33 @@
     document.getElementById("stMkVal").value = "0";
     document.getElementById("stWastage").value = "0";
     document.getElementById("stStoneChg").value = "0";
+    document.getElementById("stVendorWastage").value = "0";
+    document.getElementById("stVendorMkType").value = "per_gram";
+    document.getElementById("stVendorMkVal").value = "0";
     document.getElementById("stHsn").value = "7113";
     document.getElementById("stHuid").value = "";
     document.getElementById("stSupplier").value = "";
     document.getElementById("stNotes").value = "";
+    document.getElementById("stPhoto").value = "";
+    document.getElementById("stPhotoPreview").style.display = "none";
+    document.getElementById("stPhotoPreview").src = "";
+    document.getElementById("stRemovePhoto").checked = false;
+    document.getElementById("stRemovePhotoWrap").style.display = "none";
     JewelDesk.openModal("stockModal");
     fetchAutoTag(true);
+  }
+  function previewStockPhoto(input) {
+    const pv = document.getElementById("stPhotoPreview");
+    if (input.files && input.files[0]) {
+      const reader = new FileReader();
+      reader.onload = (e) => { pv.src = e.target.result; pv.style.display = "block"; };
+      reader.readAsDataURL(input.files[0]);
+    }
+  }
+  function openPhotoModal(src, title) {
+    document.getElementById("photoModalTitle").textContent = title || "Item Photo";
+    document.getElementById("photoModalImg").src = src;
+    JewelDesk.openModal("photoModal");
   }
   function openEditStock(it) {
     document.getElementById("stockModalTitle").textContent = "Edit Stock — " + it.tag_number;
@@ -373,10 +435,26 @@
     document.getElementById("stMkVal").value = (it.default_making_value_paise / 100).toFixed(2);
     document.getElementById("stWastage").value = (it.default_wastage_bps / 100).toFixed(2);
     document.getElementById("stStoneChg").value = (it.default_stone_charge_paise / 100).toFixed(2);
+    document.getElementById("stVendorWastage").value = ((it.vendor_wastage_bps || 0) / 100).toFixed(2);
+    document.getElementById("stVendorMkType").value = it.vendor_making_type || "per_gram";
+    document.getElementById("stVendorMkVal").value = ((it.vendor_making_value_paise || 0) / 100).toFixed(2);
     document.getElementById("stHsn").value = it.hsn_code;
     document.getElementById("stHuid").value = it.huid || "";
     document.getElementById("stSupplier").value = it.supplier_name || "";
     document.getElementById("stNotes").value = it.notes || "";
+    document.getElementById("stPhoto").value = "";
+    document.getElementById("stRemovePhoto").checked = false;
+    const pv = document.getElementById("stPhotoPreview");
+    const rmWrap = document.getElementById("stRemovePhotoWrap");
+    if (it.photo_filename) {
+      pv.src = `/uploads/${encodeURIComponent(it.photo_filename)}`;
+      pv.style.display = "block";
+      rmWrap.style.display = "flex";
+    } else {
+      pv.src = "";
+      pv.style.display = "none";
+      rmWrap.style.display = "none";
+    }
     JewelDesk.openModal("stockModal");
   }
 </script>

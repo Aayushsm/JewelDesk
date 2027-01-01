@@ -35,6 +35,10 @@
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-bill"/></svg>
           <span>New Bill</span>
         </a>
+        <a href="{{ url_for('urd.index') }}" class="nav-item {% if ep.startswith('urd.') %}active{% endif %}">
+          <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-exchange"/></svg>
+          <span>URD Purchase</span>
+        </a>
         <a href="{{ url_for('invoices.index') }}" class="nav-item {% if ep.startswith('invoices.') %}active{% endif %}">
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-invoices"/></svg>
           <span>Invoice History</span>

@@ -6,7 +6,7 @@
 <div class="tab-pills">
   {% for key, title in report_titles.items() %}
     <a href="{{ url_for('reports.index', type=key, start=report.start_date, end=report.end_date) }}"
-       class="tab-pill {% if report.type == key %}active{% endif %}">{{ title.replace(' Report', '') }}</a>
+       class="tab-pill {% if report.type == key %}active{% endif %}">{{ 'Item-wise Inventory' if key == 'inventory' else title.replace(' Report', '') }}</a>
   {% endfor %}
 </div>
 
@@ -15,23 +15,95 @@
     <div>
       <h2 class="card-title">{{ report.title }}</h2>
       <p class="card-subtitle">
-        Period: {{ report.start_date | date_in }} to {{ report.end_date | date_in }}
-        &middot; Sales figures exclude cancelled invoices. Actual sales and payment collections are tracked separately.
+        {% if report.type == 'inventory' %}
+          Date: {{ (report.start_date | date_in) if report.start_date else 'All' }} to {{ (report.end_date | date_in) if report.end_date else 'Today' }}
+          &middot; Amt uses Purchase Cost if set, otherwise estimated from latest active metal rate.
+        {% else %}
+          Period: {{ report.start_date | date_in }} to {{ report.end_date | date_in }}
+          &middot; Sales figures exclude cancelled invoices. Actual sales and payment collections are tracked separately.
+        {% endif %}
       </p>
     </div>
+    {% set export_args = request.args.to_dict() %}
+    {% set _ = export_args.update({'type': report.type}) %}
     <div class="btn-group">
-      <a href="{{ url_for('reports.export_csv', type=report.type, start=report.start_date, end=report.end_date) }}" class="btn btn-outline btn-sm">
+      <a href="{{ url_for('reports.export_csv', **export_args) }}" class="btn btn-outline btn-sm">
         <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-download"/></svg>
         <span>Export CSV</span>
       </a>
-      <a href="{{ url_for('reports.print_report', type=report.type, start=report.start_date, end=report.end_date) }}" class="btn btn-primary btn-sm">
+      <a href="{{ url_for('reports.print_report', **export_args) }}" class="btn btn-primary btn-sm">
         <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-print"/></svg>
         <span>Print / Save PDF</span>
       </a>
     </div>
   </div>
 
-  {% if report.type not in ('outstanding', 'inventory') %}
+  {% if report.type == 'inventory' %}
+  {% set f = report.inv_filters %}
+  <form class="filter-bar" method="get" action="{{ url_for('reports.index') }}" style="display:grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap:10px 12px; align-items:end;">
+    <input type="hidden" name="type" value="inventory">
+    <div class="field">
+      <label>From Date</label>
+      <input type="date" name="inv_start" value="{{ f.inv_start }}">
+    </div>
+    <div class="field">
+      <label>To Date</label>
+      <input type="date" name="inv_end" value="{{ f.inv_end }}">
+    </div>
+    <div class="field">
+      <label>Particulars (Item / Category)</label>
+      <select name="category">
+        <option value="">All Items</option>
+        {% for c in report.categories %}
+          <option value="{{ c }}" {% if f.category == c %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Metal</label>
+      <select name="metal">
+        <option value="">All Metals</option>
+        <option value="Gold" {% if f.metal == 'Gold' %}selected{% endif %}>Gold</option>
+        <option value="Silver" {% if f.metal == 'Silver' %}selected{% endif %}>Silver</option>
+        <option value="Other" {% if f.metal == 'Other' %}selected{% endif %}>Other</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Purity</label>
+      <select name="purity">
+        <option value="">All Purities</option>
+        {% for p in report.purities %}
+          <option value="{{ p }}" {% if f.purity == p %}selected{% endif %}>{{ p }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="available" {% if f.status == 'available' %}selected{% endif %}>Available (In Stock)</option>
+        <option value="sold" {% if f.status == 'sold' %}selected{% endif %}>Sold</option>
+        <option value="all" {% if f.status == 'all' %}selected{% endif %}>All Active</option>
+        <option value="archived" {% if f.status == 'archived' %}selected{% endif %}>Archived</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Min Wt (g)</label>
+      <input type="number" step="0.001" min="0" name="min_wt" value="{{ f.min_wt }}" placeholder="0.000">
+    </div>
+    <div class="field">
+      <label>Max Wt (g)</label>
+      <input type="number" step="0.001" min="0" name="max_wt" value="{{ f.max_wt }}" placeholder="Any">
+    </div>
+    <div class="field">
+      <label>Search (Tag / Name / HUID)</label>
+      <input name="q" value="{{ f.q }}" placeholder="Search...">
+    </div>
+    <div class="btn-group" style="justify-content:flex-end;">
+      <button type="submit" class="btn btn-primary">Apply</button>
+      <a href="{{ url_for('reports.index', type='inventory') }}" class="btn btn-outline">Reset</a>
+    </div>
+  </form>
+  {% elif report.type != 'outstanding' %}
   <form class="filter-bar" method="get" action="{{ url_for('reports.index') }}">
     <input type="hidden" name="type" value="{{ 'custom' if report.type in ('daily','weekly','monthly') else report.type }}">
     <div class="field"><label>From Date</label><input type="date" name="start" value="{{ report.start_date }}"></div>
@@ -41,12 +113,12 @@
   {% endif %}
 
   <div class="card-pad">
-    {% if report.type == 'inventory' and report.inventory_summary %}
+    {% if report.type == 'inventory' and report.inv_totals %}
     <div class="kpi-grid mb-16">
-      <div class="kpi-card kpi-emerald"><div class="kpi-label">Available Items</div><div class="kpi-value">{{ report.inventory_summary.total_items }}</div><div class="kpi-meta">Ready for sale</div></div>
-      <div class="kpi-card kpi-gold"><div class="kpi-label">Gold Stock (Net Wt)</div><div class="kpi-value">{{ report.inventory_summary.gold_net_mg | wt }} g</div></div>
-      <div class="kpi-card kpi-gold"><div class="kpi-label">Silver Stock (Net Wt)</div><div class="kpi-value">{{ report.inventory_summary.silver_net_mg | wt }} g</div></div>
-      <div class="kpi-card"><div class="kpi-label">Sold SKUs</div><div class="kpi-value">{{ report.inventory_summary.sold_skus }}</div></div>
+      <div class="kpi-card kpi-emerald"><div class="kpi-label">Total Pcs</div><div class="kpi-value">{{ report.inv_totals.total_pcs }}</div><div class="kpi-meta">{{ report.inv_totals.sku_count }} stock item(s)</div></div>
+      <div class="kpi-card kpi-gold"><div class="kpi-label">Total Net Wt</div><div class="kpi-value">{{ report.inv_totals.total_wt_mg | wt }} g</div><div class="kpi-meta">{{ report.inv_totals.group_count }} item group(s)</div></div>
+      <div class="kpi-card kpi-gold"><div class="kpi-label">Total Amt</div><div class="kpi-value">{{ report.inv_totals.total_amt_paise | inr }}</div><div class="kpi-meta">Cost / Est. Metal Value</div></div>
+      <div class="kpi-card"><div class="kpi-label">Sold SKUs (All)</div><div class="kpi-value">{{ report.inventory_summary.sold_skus if report.inventory_summary else 0 }}</div><div class="kpi-meta">Out of stock tags</div></div>
     </div>
     {% elif report.type == 'outstanding' and report.outstanding_summary %}
     <div class="kpi-grid mb-16">
@@ -80,10 +152,74 @@
     </div>
     {% endif %}
 
+    {% if report.chart and report.chart.bars %}
+    <div class="card mb-16" style="background:#FCFBF7; border-color:var(--border);">
+      <div class="card-header" style="background:transparent; padding:10px 16px;">
+        <h3 class="card-title" style="font-size:13.5px;">{{ report.chart.title }}</h3>
+        <span class="muted" style="font-size:11.5px;">Visual Tabular Chart</span>
+      </div>
+      <div class="card-pad" style="padding:12px 16px;">
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          {% for b in report.chart.bars %}
+          <div style="display:grid; grid-template-columns:150px 1fr 125px; gap:12px; align-items:center; font-size:12.5px;">
+            <div class="fw-600" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{{ b.label }}">{{ b.label }}</div>
+            <div style="background:#E8ECE9; border-radius:6px; height:18px; overflow:hidden;">
+              <div style="height:100%; width:{{ [b.pct, 2] | max }}%; background:linear-gradient(90deg, var(--emerald), var(--emerald-light)); border-radius:6px;"></div>
+            </div>
+            <div class="num mono" style="white-space:nowrap;">
+              <strong>{{ b.display }}</strong>{% if b.sub %} <span class="muted" style="font-size:11px;">({{ b.sub }})</span>{% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
     {% if report.rows %}
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+      <strong style="font-size:13.5px; color:var(--emerald);">
+        {% if report.type == 'inventory' %}Stock Report{% else %}Detailed Report Table{% endif %}
+      </strong>
+      <input type="text" id="reportTableSearch" placeholder="Quick filter any column in table below..." oninput="filterReportTable(this.value)"
+             style="width:280px; max-width:100%; padding:6px 10px; border:1px solid var(--border-strong); border-radius:7px; font-size:13px;">
+    </div>
+
     <div class="table-wrap">
-      {% if report.type in ('daily', 'weekly', 'monthly', 'custom') %}
-      <table>
+      {% if report.type == 'inventory' %}
+      <table id="reportMainTable">
+        <thead>
+          <tr>
+            <th>Particulars</th>
+            <th class="num">Pcs</th>
+            <th class="num">Wt (g)</th>
+            <th class="num">Amt (₹)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in report.rows %}
+          <tr>
+            <td>
+              <div class="fw-700">{{ r.particulars }}</div>
+              <div class="muted" style="font-size:11.5px;">{{ r.metals }}{% if r.purities %} &middot; {{ r.purities }}{% endif %}</div>
+            </td>
+            <td class="num fw-600">{{ r.pcs }}</td>
+            <td class="num fw-600">{{ r.wt_mg | wt }}</td>
+            <td class="num fw-700">{{ r.amt_paise | inr }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr style="background:var(--gold-tint); font-weight:700;">
+            <td style="padding:11px 14px;">Total</td>
+            <td class="num" style="padding:11px 14px; font-variant-numeric:tabular-nums;">{{ report.inv_totals.total_pcs }}</td>
+            <td class="num" style="padding:11px 14px; font-variant-numeric:tabular-nums;">{{ report.inv_totals.total_wt_mg | wt }}</td>
+            <td class="num" style="padding:11px 14px; font-variant-numeric:tabular-nums;">{{ report.inv_totals.total_amt_paise | inr }}</td>
+          </tr>
+        </tfoot>
+      </table>
+      {% elif report.type in ('daily', 'weekly', 'monthly', 'custom') %}
+      <table id="reportMainTable">
         <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="num">Taxable</th><th class="num">Tax</th><th class="num">Invoice Total</th><th class="num">Exchange</th><th class="num">Due</th><th>Status</th></tr></thead>
         <tbody>
           {% for r in report.rows %}
@@ -102,7 +238,7 @@
         </tbody>
       </table>
       {% elif report.type in ('gold', 'silver') %}
-      <table>
+      <table id="reportMainTable">
         <thead><tr><th>Date</th><th>Invoice</th><th>Product</th><th>Purity</th><th class="num">Gross (g)</th><th class="num">Net (g)</th><th class="num">Rate/g</th><th class="num">Making</th><th class="num">Line Total</th></tr></thead>
         <tbody>
           {% for r in report.rows %}
@@ -116,7 +252,7 @@
         </tbody>
       </table>
       {% elif report.type == 'gst' %}
-      <table>
+      <table id="reportMainTable">
         <thead><tr><th>Tax Mode</th><th>Rates</th><th class="num">Invoices</th><th class="num">Taxable</th><th class="num">CGST</th><th class="num">SGST</th><th class="num">IGST</th><th class="num">Total Tax</th></tr></thead>
         <tbody>
           {% for r in report.rows %}
@@ -131,7 +267,7 @@
         </tbody>
       </table>
       {% elif report.type == 'payments' %}
-      <table>
+      <table id="reportMainTable">
         <thead><tr><th>Payment Method</th><th class="num">Transactions</th><th class="num">Total Collected</th></tr></thead>
         <tbody>
           {% for r in report.rows %}
@@ -140,7 +276,7 @@
         </tbody>
       </table>
       {% elif report.type == 'outstanding' %}
-      <table>
+      <table id="reportMainTable">
         <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Mobile</th><th class="num">Payable</th><th class="num">Paid</th><th class="num">Balance Due</th></tr></thead>
         <tbody>
           {% for r in report.rows %}
@@ -154,7 +290,7 @@
         </tbody>
       </table>
       {% elif report.type == 'customers' %}
-      <table>
+      <table id="reportMainTable">
         <thead><tr><th>Customer</th><th>Mobile</th><th class="num">Bills</th><th class="num">Total Purchases</th><th class="num">Exchange</th><th class="num">Paid</th><th class="num">Due</th><th>Last Purchase</th></tr></thead>
         <tbody>
           {% for r in report.rows %}
@@ -168,7 +304,7 @@
         </tbody>
       </table>
       {% elif report.type == 'exchanges' %}
-      <table>
+      <table id="reportMainTable">
         <thead><tr><th>Date</th><th>Invoice</th><th>Customer</th><th>Metal / Item</th><th class="num">Net (g)</th><th class="num">Purity %</th><th class="num">Fine (g)</th><th class="num">Value</th></tr></thead>
         <tbody>
           {% for r in report.rows %}
@@ -181,28 +317,65 @@
           {% endfor %}
         </tbody>
       </table>
-      {% elif report.type == 'inventory' %}
-      <table>
-        <thead><tr><th>Tag</th><th>Product</th><th>Category</th><th>Metal / Purity</th><th class="num">Gross (g)</th><th class="num">Net (g)</th><th class="num">Avail Qty</th><th>Status</th></tr></thead>
-        <tbody>
-          {% for r in report.rows %}
-          <tr>
-            <td class="fw-600">{{ r.tag_number }}</td><td>{{ r.product_name }}</td><td>{{ r.category }}</td>
-            <td>{{ r.metal_type }} {{ r.purity }}</td><td class="num">{{ r.gross_weight_mg | wt }}</td>
-            <td class="num fw-600">{{ r.net_weight_mg | wt }}</td><td class="num">{{ r.available_quantity }}</td>
-            <td><span class="badge badge-{{ 'available' if r.status == 'available' else 'sold' }}">{{ r.status.title() }}</span></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
       {% endif %}
     </div>
+
+    {% if report.type == 'inventory' and report.detail_rows %}
+    <details class="mt-16" style="border:1px solid var(--border); border-radius:10px; background:#fff;">
+      <summary style="padding:10px 14px; cursor:pointer; font-weight:600; font-size:13px; color:var(--emerald);">
+        View Tag-wise Stock Breakdown ({{ report.detail_rows | length }} items)
+      </summary>
+      <div class="table-wrap" style="border-top:1px solid var(--border);">
+        <table>
+          <thead>
+            <tr>
+              <th>Tag</th>
+              <th>Product</th>
+              <th>Particulars</th>
+              <th>Metal / Purity</th>
+              <th class="num">Pcs</th>
+              <th class="num">Wt (g)</th>
+              <th class="num">Amt (₹)</th>
+              <th>HUID</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for it in report.detail_rows %}
+            <tr>
+              <td class="fw-600">{{ it.tag_number }}</td>
+              <td>{{ it.product_name }}</td>
+              <td>{{ it.category }}</td>
+              <td>{{ it.metal_type }} {{ it.purity }}</td>
+              <td class="num">{{ it.report_pcs }}</td>
+              <td class="num fw-600">{{ it.report_wt_mg | wt }}</td>
+              <td class="num fw-600">{{ it.report_amt_paise | inr }}</td>
+              <td>{{ it.huid or '—' }}</td>
+              <td><span class="badge badge-{{ 'available' if it.status == 'available' else 'sold' }}">{{ it.status.title() }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endif %}
     {% else %}
     <div class="empty-state">
       <h4>No Data for This Selection</h4>
-      <p>No matching records were found for the chosen report and date range.</p>
+      <p>No matching records were found for the chosen report and filters.</p>
     </div>
     {% endif %}
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function filterReportTable(query) {
+    const q = (query || "").trim().toLowerCase();
+    document.querySelectorAll("#reportMainTable tbody tr").forEach((tr) => {
+      tr.style.display = !q || tr.textContent.toLowerCase().includes(q) ? "" : "none";
+    });
+  }
+</script>
 {% endblock %}

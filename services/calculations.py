@@ -67,6 +67,7 @@ def calculate_line_item(raw: dict[str, Any]) -> dict[str, Any]:
     hsn_code = str(raw.get("hsn_code", "7113")).strip() or "7113"
     huid = str(raw.get("huid", "")).strip()
     description = str(raw.get("description", "")).strip()
+    vendor_code = str(raw.get("vendor_code", "")).strip().upper()
 
     qty_dec = to_decimal(raw.get("quantity", 1))
     quantity = int(qty_dec)
@@ -158,6 +159,7 @@ def calculate_line_item(raw: dict[str, Any]) -> dict[str, Any]:
         "hsn_code": hsn_code,
         "huid": huid,
         "description": description,
+        "vendor_code": vendor_code,
         "quantity": quantity,
         "weight_entry_mode": weight_entry_mode,
         "gross_weight_mg": gross_weight_mg,

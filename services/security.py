@@ -161,6 +161,38 @@ def save_logo_upload(file_storage) -> str:
     return safe_filename
 
 
+def save_stock_photo(file_storage) -> str:
+    """Validate and safely store a jewellery stock reference photo (PNG/JPG/JPEG/WEBP, max 3 MB)."""
+    if not file_storage or not file_storage.filename:
+        raise ValueError("No photo selected.")
+    original_name = Path(file_storage.filename).name
+    ext = Path(original_name).suffix.lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+        raise ValueError("Allowed stock photo formats: PNG, JPG, JPEG, or WEBP.")
+
+    max_bytes = 3 * 1024 * 1024
+    data = file_storage.read(max_bytes + 1)
+    if len(data) == 0:
+        raise ValueError("Uploaded photo is empty.")
+    if len(data) > max_bytes:
+        raise ValueError("Stock photo must be 3 MB or smaller.")
+
+    if ext == ".png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("File content does not match PNG format.")
+    if ext in {".jpg", ".jpeg"} and not data.startswith(b"\xff\xd8\xff"):
+        raise ValueError("File content does not match JPEG format.")
+    if ext == ".webp" and not (data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+        raise ValueError("File content does not match WEBP format.")
+
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    safe_filename = f"stock_{secrets.token_hex(8)}{ext}"
+    target = (UPLOADS_DIR / safe_filename).resolve()
+    if target.parent != UPLOADS_DIR.resolve():
+        raise ValueError("Invalid upload path.")
+    target.write_bytes(data)
+    return safe_filename
+
+
 def register_csrf_protection(app: Flask) -> None:
     @app.before_request
     def _check_csrf():

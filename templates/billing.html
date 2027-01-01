@@ -1,8 +1,17 @@
 {% extends "base.html" %}
-{% block title %}New Bill{% endblock %}
-{% block page_title %}{% if billing_config.draft %}Resume Draft Bill{% else %}New Bill{% endif %}{% endblock %}
+{% block title %}{% if billing_config.editing_finalized %}Edit Invoice{% else %}New Bill{% endif %}{% endblock %}
+{% block page_title %}{% if billing_config.editing_finalized %}Edit Invoice — {{ billing_config.next_invoice_number }}{% elif billing_config.draft %}Resume Draft Bill{% else %}New Bill{% endif %}{% endblock %}
 
 {% block content %}
+{% if billing_config.editing_finalized %}
+<div class="banner banner-warning">
+  <div class="banner-msg">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-alert"/></svg>
+    <span>Editing saved invoice <strong>{{ billing_config.next_invoice_number }}</strong>. Saving keeps the same invoice number, adjusts linked stock, and updates recorded payments.</span>
+  </div>
+  <a href="{{ url_for('invoices.index') }}" class="btn btn-outline btn-sm">Cancel Edit</a>
+</div>
+{% endif %}
 <div class="shortcut-bar no-print">
   <span><span class="kbd">F2</span>New Bill</span>
   <span><span class="kbd">F4</span>Search Customer</span>
@@ -237,6 +246,10 @@
               <option value="none">No stock effect</option>
             </select>
             <span id="itemLinkedStockHint" class="badge badge-available" style="display:none; margin-top:4px; font-size:10.5px;"></span>
+          </div>
+          <div class="field span-2">
+            <label for="itemVendorCode">Vendor Code (Optional)</label>
+            <input id="itemVendorCode" placeholder="e.g. VND-01 / Karigar code">
           </div>
         </div>
 
@@ -494,14 +507,16 @@
         <div class="stack-md mt-12">
           <button type="button" class="btn btn-primary btn-lg btn-block" id="saveAndPrintBtn">
             <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-print"/></svg>
-            <span>Save &amp; Print Invoice (F9)</span>
+            <span>{% if billing_config.editing_finalized %}Update &amp; Print Invoice (F9){% else %}Save &amp; Print Invoice (F9){% endif %}</span>
           </button>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div style="display:grid; grid-template-columns:{% if billing_config.editing_finalized %}1fr{% else %}1fr 1fr{% endif %}; gap:8px;">
             <button type="button" class="btn btn-outline" id="saveOnlyBtn">
               <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-save"/></svg>
-              <span>Save Bill (F8)</span>
+              <span>{% if billing_config.editing_finalized %}Update Invoice (F8){% else %}Save Bill (F8){% endif %}</span>
             </button>
+            {% if not billing_config.editing_finalized %}
             <button type="button" class="btn btn-outline" id="saveDraftBtn">Save Draft</button>
+            {% endif %}
           </div>
         </div>
         <p class="field-hint mt-12" style="margin-bottom:0;">

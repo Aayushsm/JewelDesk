@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 
 from config import PAYMENT_METHODS
 from database import get_all_categories, get_conn, get_settings, log_audit, now_iso, today_iso
@@ -14,7 +14,7 @@ from services.formatting import grams_to_mg, percent_to_bps, rupees_to_paise
 from services.inventory_service import adjust_stock_for_sale, generate_tag_number
 from services.invoice_service import generate_invoice_number, get_invoice_full, save_invoice
 from services.rate_service import get_all_purities, get_latest_rates_map, is_rate_outdated
-from services.security import login_required
+from services.security import is_admin, login_required
 
 billing_bp = Blueprint("billing", __name__)
 
@@ -23,7 +23,11 @@ billing_bp = Blueprint("billing", __name__)
 @login_required
 def index():
     draft_id = request.args.get("draft_id", type=int)
+    edit_invoice_id = request.args.get("edit_invoice_id", type=int)
     preselect_customer_id = request.args.get("customer_id", type=int)
+    if edit_invoice_id and not is_admin():
+        flash("Admin access is required to edit a saved invoice.", "warning")
+        return redirect(url_for("invoices.index"))
     with get_conn() as conn:
         settings = get_settings(conn)
         categories = get_all_categories(conn)
@@ -33,7 +37,16 @@ def index():
         next_inv_no, _, _ = generate_invoice_number(conn, today_iso(), is_draft=False)
 
         draft_data = None
-        if draft_id:
+        editing_finalized = False
+        if edit_invoice_id:
+            inv = get_invoice_full(conn, edit_invoice_id)
+            if not inv or inv["status"] != "finalized":
+                flash("Only finalized invoices can be edited here.", "error")
+                return redirect(url_for("invoices.index"))
+            draft_data = inv
+            editing_finalized = True
+            next_inv_no = inv["invoice_number"]
+        elif draft_id:
             inv = get_invoice_full(conn, draft_id)
             if inv and inv["status"] == "draft":
                 draft_data = inv
@@ -103,6 +116,7 @@ def index():
             "hsn_silver": settings.get("default_hsn_silver", "7114"),
         },
         "draft": draft_data,
+        "editing_finalized": editing_finalized,
         "preselect_customer": preselect_customer,
     }
 
@@ -162,7 +176,7 @@ def api_save():
     payload = request.get_json(silent=True) or {}
     try:
         with get_conn() as conn:
-            result = save_invoice(conn, payload)
+            result = save_invoice(conn, payload, allow_edit_finalized=is_admin())
         return jsonify({"ok": True, **result})
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400

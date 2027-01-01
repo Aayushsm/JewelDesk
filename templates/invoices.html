@@ -121,6 +121,9 @@
               </form>
             {% else %}
               <a href="{{ url_for('invoices.print_invoice', invoice_id=inv.id) }}" class="btn btn-outline btn-sm">View/Print</a>
+              {% if inv.status == 'finalized' and is_admin %}
+                <a href="{{ url_for('billing.index', edit_invoice_id=inv.id) }}" class="btn btn-outline btn-sm">Edit</a>
+              {% endif %}
               {% if inv.status == 'finalized' and inv.balance_due_paise > 0 %}
                 <a href="{{ url_for('payments.index', invoice_id=inv.id) }}" class="btn btn-outline btn-sm">Pay</a>
               {% endif %}

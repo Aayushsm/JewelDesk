@@ -219,3 +219,214 @@ def get_last_7_days_sales(conn: sqlite3.Connection) -> list[dict]:
             }
         )
     return result
+
+
+def get_inventory_stock_report(
+    conn: sqlite3.Connection,
+    *,
+    category: str = "",
+    metal: str = "",
+    purity: str = "",
+    status: str = "available",
+    q: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    min_wt: str = "",
+    max_wt: str = "",
+    rates_map: dict[str, int] | None = None,
+) -> tuple[list[dict], list[dict], dict]:
+    """Build Excel-style Stock Report grouped by Particulars (Pcs, Wt, Amt) plus filtered items."""
+    from decimal import Decimal, ROUND_HALF_UP
+
+    where = ["1=1"]
+    params: list = []
+
+    if status in ("available", "sold", "reserved", "archived"):
+        where.append("status = ?")
+        params.append(status)
+    elif status == "all":
+        where.append("status != 'archived'")
+    else:
+        where.append("status = 'available'")
+        status = "available"
+
+    if category:
+        where.append("category = ?")
+        params.append(category)
+    if metal in ("Gold", "Silver", "Other"):
+        where.append("metal_type = ?")
+        params.append(metal)
+    if purity:
+        where.append("purity = ?")
+        params.append(purity)
+    if q:
+        like = f"%{q}%"
+        where.append("(tag_number LIKE ? OR product_name LIKE ? OR category LIKE ? OR huid LIKE ? OR supplier_name LIKE ?)")
+        params.extend([like, like, like, like, like])
+    if start_date:
+        where.append("SUBSTR(created_at, 1, 10) >= ?")
+        params.append(start_date[:10])
+    if end_date:
+        where.append("SUBSTR(created_at, 1, 10) <= ?")
+        params.append(end_date[:10])
+    if min_wt:
+        try:
+            where.append("net_weight_mg >= ?")
+            params.append(int(round(float(min_wt) * 1000)))
+        except ValueError:
+            pass
+    if max_wt:
+        try:
+            where.append("net_weight_mg <= ?")
+            params.append(int(round(float(max_wt) * 1000)))
+        except ValueError:
+            pass
+
+    items = [
+        dict(r)
+        for r in conn.execute(
+            f"SELECT * FROM inventory_items WHERE {' AND '.join(where)} ORDER BY category ASC, metal_type ASC, purity ASC, tag_number ASC",
+            params,
+        ).fetchall()
+    ]
+
+    rates_map = rates_map or {}
+    groups: dict[str, dict] = {}
+    total_pcs = 0
+    total_wt_mg = 0
+    total_amt_paise = 0
+
+    for it in items:
+        pcs = int(it["available_quantity"]) if status == "available" else max(1, int(it["quantity"] or 1))
+        total_qty = max(1, int(it["quantity"] or 1))
+        if status == "available" and pcs <= 0:
+            continue
+        wt_mg = int((Decimal(int(it["net_weight_mg"] or 0)) * Decimal(pcs) / Decimal(total_qty)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+        # Use purchase_cost if entered; otherwise estimate value from latest active metal rate
+        if int(it.get("purchase_cost_paise") or 0) > 0:
+            amt_paise = int(
+                (Decimal(int(it["purchase_cost_paise"])) * Decimal(pcs) / Decimal(total_qty)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            )
+        else:
+            rate_paise = int(rates_map.get(f"{it['metal_type']}|{it['purity']}") or 0)
+            metal_paise = int(
+                ((Decimal(wt_mg) * Decimal(rate_paise)) / Decimal(1000)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            )
+            amt_paise = metal_paise
+
+        it["report_pcs"] = pcs
+        it["report_wt_mg"] = wt_mg
+        it["report_amt_paise"] = amt_paise
+
+        particular = it["category"] or it["product_name"] or "Other"
+        if particular not in groups:
+            groups[particular] = {
+                "particulars": particular,
+                "pcs": 0,
+                "wt_mg": 0,
+                "amt_paise": 0,
+                "metals": set(),
+                "purities": set(),
+            }
+        g = groups[particular]
+        g["pcs"] += pcs
+        g["wt_mg"] += wt_mg
+        g["amt_paise"] += amt_paise
+        g["metals"].add(it["metal_type"])
+        g["purities"].add(it["purity"])
+
+        total_pcs += pcs
+        total_wt_mg += wt_mg
+        total_amt_paise += amt_paise
+
+    summary_rows = []
+    for key in sorted(groups.keys()):
+        g = groups[key]
+        summary_rows.append(
+            {
+                "particulars": g["particulars"],
+                "pcs": g["pcs"],
+                "wt_mg": g["wt_mg"],
+                "amt_paise": g["amt_paise"],
+                "metals": ", ".join(sorted(g["metals"])),
+                "purities": ", ".join(sorted(g["purities"])),
+            }
+        )
+
+    totals = {
+        "total_pcs": total_pcs,
+        "total_wt_mg": total_wt_mg,
+        "total_amt_paise": total_amt_paise,
+        "group_count": len(summary_rows),
+        "sku_count": sum(1 for it in items if it.get("report_pcs", 0) > 0),
+    }
+    filtered_items = [it for it in items if it.get("report_pcs", 0) > 0]
+    return summary_rows, filtered_items, totals
+
+
+def build_report_chart(report_type: str, rows: list[dict]) -> dict:
+    """Return simple horizontal/vertical bar chart payload for any report tab."""
+    if not rows:
+        return {"title": "", "unit": "", "bars": []}
+
+    bars: list[dict] = []
+    title = ""
+    unit = "inr"
+
+    if report_type == "inventory":
+        title = "Stock Weight by Particulars (g)"
+        unit = "wt"
+        for r in rows[:14]:
+            bars.append({"label": r["particulars"], "value": int(r["wt_mg"]), "display": f"{r['wt_mg']/1000:.3f} g", "sub": f"{r['pcs']} pcs"})
+    elif report_type in ("daily", "weekly", "monthly", "custom"):
+        title = "Sales Total by Date"
+        agg: dict[str, int] = {}
+        for r in rows:
+            agg[r["invoice_date"]] = agg.get(r["invoice_date"], 0) + int(r["total_invoice_paise"])
+        for d in sorted(agg.keys())[-14:]:
+            val = agg[d]
+            bars.append({"label": d[5:], "value": val, "display": f"₹{val/100:,.0f}", "sub": ""})
+    elif report_type in ("gold", "silver"):
+        title = f"{report_type.title()} Sales by Purity"
+        agg = {}
+        for r in rows:
+            agg[r["purity"]] = agg.get(r["purity"], 0) + int(r["line_total_paise"])
+        for k, val in sorted(agg.items(), key=lambda kv: -kv[1])[:12]:
+            bars.append({"label": k, "value": val, "display": f"₹{val/100:,.0f}", "sub": ""})
+    elif report_type == "gst":
+        title = "Taxable Value by Tax Mode"
+        for r in rows[:10]:
+            label = f"{r['tax_mode'].title()}"
+            val = int(r["taxable_paise"])
+            bars.append({"label": label, "value": val, "display": f"₹{val/100:,.0f}", "sub": f"Tax ₹{r['total_tax_paise']/100:,.0f}"})
+    elif report_type == "payments":
+        title = "Collections by Payment Method"
+        for r in rows[:10]:
+            val = int(r["total_paise"])
+            bars.append({"label": r["payment_method"], "value": val, "display": f"₹{val/100:,.0f}", "sub": f"{r['tx_count']} tx"})
+    elif report_type == "outstanding":
+        title = "Top Outstanding Balances"
+        agg = {}
+        for r in rows:
+            name = r["customer_name"] or "Customer"
+            agg[name] = agg.get(name, 0) + int(r["balance_due_paise"])
+        for k, val in sorted(agg.items(), key=lambda kv: -kv[1])[:12]:
+            bars.append({"label": k[:16], "value": val, "display": f"₹{val/100:,.0f}", "sub": ""})
+    elif report_type == "customers":
+        title = "Top Customers by Purchase Value"
+        for r in rows[:12]:
+            val = int(r["total_purchase_paise"])
+            bars.append({"label": (r["customer_name"] or "Customer")[:16], "value": val, "display": f"₹{val/100:,.0f}", "sub": f"{r['invoice_count']} bills"})
+    elif report_type == "exchanges":
+        title = "Exchange Value by Metal"
+        agg = {}
+        for r in rows:
+            agg[r["metal_type"]] = agg.get(r["metal_type"], 0) + int(r["final_value_paise"])
+        for k, val in sorted(agg.items(), key=lambda kv: -kv[1])[:10]:
+            bars.append({"label": k, "value": val, "display": f"₹{val/100:,.0f}", "sub": ""})
+
+    max_val = max((b["value"] for b in bars), default=0) or 1
+    for b in bars:
+        b["pct"] = round((b["value"] / max_val) * 100.0, 1)
+    return {"title": title, "unit": unit, "bars": bars, "max_val": max_val}

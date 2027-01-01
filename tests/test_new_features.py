@@ -335,6 +335,326 @@ class TestNewFeaturesIntegration(unittest.TestCase):
         r4 = self.client.get("/api/inventory/next-tag?category=Bracelet&product_name=Another+Bracelet")
         self.assertEqual(r4.get_json()["tag_number"], "BR0002")
 
+    def test_vendor_fields_and_invoice_print_layout(self):
+        self._login("admin", "admin123")
+        tok = self._csrf()
+
+        # 1. Stock save stores vendor wastage & vendor making (type + value)
+        resp = self.client.post(
+            "/inventory/save",
+            data={
+                "_csrf_token": tok,
+                "tag_number": "",
+                "product_name": "Vendor Ring",
+                "category": "Ring",
+                "metal_type": "Gold",
+                "purity": "22K",
+                "gross_weight": "5.000",
+                "stone_weight": "0",
+                "other_deduction": "0",
+                "quantity": "1",
+                "vendor_wastage_percent": "3.25",
+                "vendor_making_type": "percent",
+                "vendor_making_value": "4.50",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(resp.status_code, 302)
+        with database.get_conn(self.db_path) as conn:
+            row = conn.execute("SELECT * FROM inventory_items WHERE product_name='Vendor Ring'").fetchone()
+            self.assertEqual(row["vendor_wastage_bps"], 325)
+            self.assertEqual(row["vendor_making_type"], "percent")
+            self.assertEqual(row["vendor_making_value_paise"], 450)
+
+        # 2. Billing persists vendor_code on invoice_items
+        res = self.client.post(
+            "/api/billing/save",
+            json={
+                "action": "finalize",
+                "customer_name": "Print Test Buyer",
+                "tax_mode": "intra",
+                "items": [
+                    {
+                        "product_name": "Gold Ring",
+                        "metal_type": "Gold",
+                        "purity": "22K",
+                        "gross_weight": "5.000",
+                        "rate_per_gram": "8000",
+                        "wastage_percent": "5",
+                        "making_charge_type": "per_gram",
+                        "making_charge_value": "500",
+                        "vendor_code": "vnd-77",
+                        "stock_mode": "none",
+                    }
+                ],
+                "payments": [],
+            },
+            headers={"X-CSRF-Token": tok},
+        )
+        self.assertEqual(res.status_code, 200)
+        inv_id = res.get_json()["id"]
+        with database.get_conn(self.db_path) as conn:
+            it_row = conn.execute("SELECT vendor_code FROM invoice_items WHERE invoice_id=?", (inv_id,)).fetchone()
+            self.assertEqual(it_row["vendor_code"], "VND-77")
+
+        # 3. Print invoice hides Wastage column and Metal Value / Making Charges / Subtotal rows
+        pr = self.client.get(f"/invoices/{inv_id}/print")
+        self.assertEqual(pr.status_code, 200)
+        self.assertNotIn(b'<th class="r">Wastage</th>', pr.data)
+        self.assertNotIn(b"<td>Metal Value</td>", pr.data)
+        self.assertNotIn(b"<td>Making Charges</td>", pr.data)
+        self.assertNotIn(b"<strong>Subtotal</strong>", pr.data)
+        self.assertIn(b"<strong>Taxable Value</strong>", pr.data)
+        self.assertIn(b"Final Payable", pr.data)
+
+    def test_urd_purchase_create_print_and_cancel(self):
+        # Staff can access and create a URD purchase
+        self._login("rahul", "staff123")
+        tok = self._csrf()
+        self.assertEqual(self.client.get("/urd").status_code, 200)
+
+        resp = self.client.post(
+            "/urd/save",
+            data={
+                "_csrf_token": tok,
+                "purchase_date": "2027-01-01",
+                "seller_name": "Sunita Devi",
+                "seller_mobile": "9876540001",
+                "seller_id_proof": "ABCDE1234F",
+                "metal_type": "Gold",
+                "description": "Old 22K bangles",
+                "gross_weight": "10.000",
+                "deduction_weight": "0.500",
+                "tested_purity": "91.6",
+                "base_rate": "8000",
+                "deduction_percent": "2",
+                "additional_deduction": "0",
+                "payment_method": "UPI",
+                "reference_no": "UTR123456",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(resp.status_code, 302)
+        with database.get_conn(self.db_path) as conn:
+            row = conn.execute("SELECT * FROM urd_purchases WHERE seller_name='Sunita Devi'").fetchone()
+            self.assertIsNotNone(row)
+            self.assertTrue(row["purchase_number"].startswith("URD/"))
+            self.assertEqual(row["payment_method"], "UPI")
+            self.assertEqual(row["status"], "completed")
+            urd_id = row["id"]
+
+        # Voucher print renders cleanly
+        v = self.client.get(f"/urd/{urd_id}/print")
+        self.assertEqual(v.status_code, 200)
+        self.assertIn(b"Sunita Devi", v.data)
+        self.assertIn(b"URD Purchase Voucher", v.data)
+
+        # Staff cannot cancel; Admin can
+        self.client.post(f"/urd/{urd_id}/cancel", data={"_csrf_token": tok, "reason": "Mistake"})
+        with database.get_conn(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT status FROM urd_purchases WHERE id=?", (urd_id,)).fetchone()["status"], "completed")
+
+        self.client.post("/logout", data={"_csrf_token": tok})
+        self._login("admin", "admin123")
+        tok = self._csrf()
+        self.client.post(f"/urd/{urd_id}/cancel", data={"_csrf_token": tok, "reason": "Duplicate"})
+        with database.get_conn(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT status FROM urd_purchases WHERE id=?", (urd_id,)).fetchone()["status"], "cancelled")
+
+    def test_edit_finalized_invoice_keeps_number_and_restores_stock(self):
+        self._login("admin", "admin123")
+        tok = self._csrf()
+        with database.get_conn(self.db_path) as conn:
+            inv_item_id = conn.execute("SELECT id FROM inventory_items WHERE tag_number='PD0001'").fetchone()["id"]
+
+        # Finalize invoice selling PD0001
+        r1 = self.client.post(
+            "/api/billing/save",
+            json={
+                "action": "finalize",
+                "customer_name": "Kiran Mehta",
+                "tax_mode": "intra",
+                "items": [{
+                    "inventory_item_id": inv_item_id,
+                    "product_name": "Pandel",
+                    "product_code": "PD0001",
+                    "metal_type": "Gold",
+                    "purity": "22K",
+                    "gross_weight": "2.350",
+                    "rate_per_gram": "8000",
+                }],
+                "payments": [{"method": "Cash", "amount": "10000"}],
+            },
+            headers={"X-CSRF-Token": tok},
+        )
+        self.assertEqual(r1.status_code, 200)
+        inv_id = r1.get_json()["id"]
+        orig_no = r1.get_json()["invoice_number"]
+        with database.get_conn(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT status FROM inventory_items WHERE id=?", (inv_item_id,)).fetchone()["status"], "sold")
+
+        # Edit finalized invoice: unlink PD0001, change item/payment
+        r2 = self.client.post(
+            "/api/billing/save",
+            json={
+                "action": "finalize",
+                "edit_invoice_id": inv_id,
+                "customer_name": "Kiran M. Mehta",
+                "tax_mode": "intra",
+                "items": [{
+                    "product_name": "Gold Ring",
+                    "metal_type": "Gold",
+                    "purity": "22K",
+                    "gross_weight": "4.000",
+                    "rate_per_gram": "8000",
+                    "stock_mode": "none",
+                }],
+                "payments": [{"method": "UPI", "amount": "15000", "reference_no": "UPI999"}],
+            },
+            headers={"X-CSRF-Token": tok},
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.get_json()["invoice_number"], orig_no)
+
+        with database.get_conn(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT status, available_quantity FROM inventory_items WHERE id=?", (inv_item_id,)).fetchone()["status"], "available")
+            inv = conn.execute("SELECT customer_name, amount_paid_paise FROM invoices WHERE id=?", (inv_id,)).fetchone()
+            self.assertEqual(inv["customer_name"], "Kiran M. Mehta")
+            self.assertEqual(inv["amount_paid_paise"], 1500000)
+            active_pays = conn.execute("SELECT * FROM payments WHERE invoice_id=? AND is_reversed=0", (inv_id,)).fetchall()
+            self.assertEqual(len(active_pays), 1)
+            self.assertEqual(active_pays[0]["payment_method"], "UPI")
+
+        # Staff cannot edit finalized invoice
+        self.client.post("/logout", data={"_csrf_token": tok})
+        self._login("rahul", "staff123")
+        tok = self._csrf()
+        r_staff = self.client.get(f"/billing?edit_invoice_id={inv_id}", follow_redirects=False)
+        self.assertEqual(r_staff.status_code, 302)
+
+    def test_stock_photo_upload_and_billing_wheel_guard(self):
+        import io
+        self._login("admin", "admin123")
+        tok = self._csrf()
+        # Valid minimal 1x1 PNG bytes
+        png_bytes = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01"
+            b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        resp = self.client.post(
+            "/inventory/save",
+            data={
+                "_csrf_token": tok,
+                "tag_number": "",
+                "product_name": "Photo Chain",
+                "category": "Chain",
+                "metal_type": "Gold",
+                "purity": "22K",
+                "gross_weight": "6.000",
+                "photo": (io.BytesIO(png_bytes), "chain.png"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(resp.status_code, 302)
+        with database.get_conn(self.db_path) as conn:
+            row = conn.execute("SELECT photo_filename FROM inventory_items WHERE product_name='Photo Chain'").fetchone()
+            self.assertTrue(row["photo_filename"].endswith(".png"))
+            saved_name = row["photo_filename"]
+        # Clean uploaded test file afterwards
+        from config import UPLOADS_DIR
+        saved_path = UPLOADS_DIR / saved_name
+        try:
+            self.assertIn(saved_name.encode(), self.client.get("/inventory").data)
+            self.assertEqual(self.client.get(f"/uploads/{saved_name}").status_code, 200)
+        finally:
+            if saved_path.exists():
+                saved_path.unlink()
+
+        # Verify wheel scroll guard exists in billing.js
+        js_text = (ROOT / "static" / "js" / "billing.js").read_text(encoding="utf-8")
+        self.assertIn('"wheel"', js_text)
+        self.assertIn('target.type === "number"', js_text)
+
+    def test_item_wise_inventory_report_filters_chart_and_excel_columns(self):
+        self._login("admin", "admin123")
+        tok = self._csrf()
+        # Add a Bracelet item with purchase cost and a Ring item with 18K purity
+        self.client.post(
+            "/inventory/save",
+            data={
+                "_csrf_token": tok, "tag_number": "BR0001", "product_name": "Gold Bracelet",
+                "category": "Bracelet", "metal_type": "Gold", "purity": "22K",
+                "gross_weight": "10.000", "quantity": "2", "purchase_cost": "100000",
+            },
+        )
+        self.client.post(
+            "/inventory/save",
+            data={
+                "_csrf_token": tok, "tag_number": "RG0001", "product_name": "Diamond Ring",
+                "category": "Ring", "metal_type": "Gold", "purity": "18K",
+                "gross_weight": "4.000", "quantity": "1",
+            },
+        )
+
+        # Default /reports opens Item-wise Inventory with Excel-style columns & chart
+        r_def = self.client.get("/reports")
+        self.assertEqual(r_def.status_code, 200)
+        self.assertIn(b"<th>Particulars</th>", r_def.data)
+        self.assertIn(b'<th class="num">Pcs</th>', r_def.data)
+        self.assertIn(b'<th class="num">Wt (g)</th>', r_def.data)
+        self.assertIn(b"Visual Tabular Chart", r_def.data)
+        self.assertIn(b"Bracelet", r_def.data)
+        self.assertIn(b"Ring", r_def.data)
+
+        # Filter by category=Bracelet & purity=22K excludes Ring
+        r_filt = self.client.get("/reports?type=inventory&category=Bracelet&purity=22K")
+        self.assertEqual(r_filt.status_code, 200)
+        self.assertIn(b"1,00,000.00", r_filt.data)
+        self.assertNotIn(b"Diamond Ring", r_filt.data)
+
+        # CSV export uses Stock Report / Particulars / Pcs / Wt / Amt header
+        r_csv = self.client.get("/reports/export?type=inventory&category=Bracelet")
+        self.assertEqual(r_csv.status_code, 200)
+        self.assertIn(b"Particulars,Pcs,Wt (g),Amt (INR)", r_csv.data)
+        self.assertIn(b"Bracelet,2,10.000,100000.00", r_csv.data)
+
+        # Print view uses Particulars / Pcs / Wt (g) / Amt
+        r_pr = self.client.get("/reports/print?type=inventory&category=Bracelet")
+        self.assertEqual(r_pr.status_code, 200)
+        self.assertIn(b"<th>Particulars</th>", r_pr.data)
+        self.assertIn(b"<th>Pcs</th>".replace(b"<th>", b'<th class="r">'), r_pr.data)
+
+    def test_whatsapp_wa_me_cta_in_invoice_preview(self):
+        self._login("admin", "admin123")
+        tok = self._csrf()
+        res = self.client.post(
+            "/api/billing/save",
+            json={
+                "action": "finalize",
+                "customer_name": "Priya Nair",
+                "customer_mobile": "98765 43210",
+                "tax_mode": "intra",
+                "items": [{
+                    "product_name": "Gold Chain",
+                    "metal_type": "Gold",
+                    "purity": "22K",
+                    "gross_weight": "5.000",
+                    "rate_per_gram": "8000",
+                    "stock_mode": "none",
+                }],
+                "payments": [],
+            },
+            headers={"X-CSRF-Token": tok},
+        )
+        inv_id = res.get_json()["id"]
+        pr = self.client.get(f"/invoices/{inv_id}/print")
+        self.assertEqual(pr.status_code, 200)
+        self.assertIn(b"https://wa.me/919876543210?text=", pr.data)
+        self.assertIn(b"Send on WhatsApp", pr.data)
+        self.assertIn(b"Priya%20Nair", pr.data)
+
 
 if __name__ == "__main__":
     unittest.main()

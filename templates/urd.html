@@ -1,0 +1,352 @@
+{% extends "base.html" %}
+{% block title %}URD Purchase{% endblock %}
+{% block page_title %}URD Purchase (Old Gold / Silver){% endblock %}
+
+{% block content %}
+<div class="kpi-grid mb-20">
+  <div class="kpi-card kpi-emerald">
+    <div class="kpi-label">Completed Purchases</div>
+    <div class="kpi-value">{{ summary.cnt }}</div>
+    <div class="kpi-meta">Active URD vouchers</div>
+  </div>
+  <div class="kpi-card kpi-gold">
+    <div class="kpi-label">Gold Purchased (Fine Wt)</div>
+    <div class="kpi-value">{{ summary.gold_fine_mg | wt }} g</div>
+    <div class="kpi-meta">Cumulative fine gold</div>
+  </div>
+  <div class="kpi-card kpi-gold">
+    <div class="kpi-label">Silver Purchased (Fine Wt)</div>
+    <div class="kpi-value">{{ summary.silver_fine_mg | wt }} g</div>
+    <div class="kpi-meta">Cumulative fine silver</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Total Payout</div>
+    <div class="kpi-value">{{ summary.total_payout_paise | inr }}</div>
+    <div class="kpi-meta">Cash / Bank / UPI paid</div>
+  </div>
+</div>
+
+<!-- New URD Purchase Form -->
+<section class="card mb-20">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">
+        <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-exchange"/></svg>
+        Record Unregistered Purchase (URD)
+      </h2>
+      <p class="card-subtitle">Purchase old gold or silver directly from a customer via Cash, UPI, or Bank Transfer.</p>
+    </div>
+  </div>
+  <form method="post" action="{{ url_for('urd.save') }}" class="card-pad" id="urdForm">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="customer_id" id="urdCustId" value="">
+
+    <div class="form-grid-4" style="align-items:end;">
+      <div class="field span-2 autocomplete-wrap">
+        <label for="urdCustSearch">Search Existing Customer (Optional)</label>
+        <input id="urdCustSearch" placeholder="Type name or mobile to auto-fill..." autocomplete="off">
+        <div class="autocomplete-list" id="urdCustDropdown"></div>
+      </div>
+      <div class="field">
+        <label for="urdDate">Purchase Date *</label>
+        <input type="date" id="urdDate" name="purchase_date" value="{{ today }}" required>
+      </div>
+      <div class="field">
+        <label for="urdIdProof">ID Proof / PAN (Optional)</label>
+        <input id="urdIdProof" name="seller_id_proof" placeholder="PAN / Aadhaar last 4">
+      </div>
+
+      <div class="field">
+        <label for="urdSellerName">Seller / Customer Name *</label>
+        <input id="urdSellerName" name="seller_name" required placeholder="Full name">
+      </div>
+      <div class="field">
+        <label for="urdSellerMobile">Mobile Number</label>
+        <input id="urdSellerMobile" name="seller_mobile" placeholder="10-digit mobile">
+      </div>
+      <div class="field span-2">
+        <label for="urdSellerAddress">Address</label>
+        <input id="urdSellerAddress" name="seller_address" placeholder="Seller address">
+      </div>
+
+      <div class="field">
+        <label for="urdMetal">Metal Type</label>
+        <select id="urdMetal" name="metal_type">
+          <option value="Gold">Gold</option>
+          <option value="Silver">Silver</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+      <div class="field span-2">
+        <label for="urdDesc">Item Description</label>
+        <input id="urdDesc" name="description" placeholder="e.g. Old 22K broken chain / bangles">
+      </div>
+      <div class="field">
+        <label for="urdGross">Gross Weight (g) *</label>
+        <input type="number" id="urdGross" name="gross_weight" min="0" step="0.001" required placeholder="0.000">
+      </div>
+
+      <div class="field">
+        <label for="urdDedWt">Deduction Wt (g)</label>
+        <input type="number" id="urdDedWt" name="deduction_weight" min="0" step="0.001" value="0">
+      </div>
+      <div class="field">
+        <label for="urdPurity">Tested Purity (%)</label>
+        <input type="number" id="urdPurity" name="tested_purity" min="0" max="100" step="0.01" value="91.6">
+      </div>
+      <div class="field">
+        <label for="urdRate">Pure Metal Rate (₹/g) *</label>
+        <input type="number" id="urdRate" name="base_rate" min="0" step="0.01" value="{{ default_gold_rate }}" required>
+      </div>
+      <div class="field">
+        <label for="urdDedPct">Deduction (%)</label>
+        <input type="number" id="urdDedPct" name="deduction_percent" min="0" max="100" step="0.01" value="0">
+      </div>
+
+      <div class="field">
+        <label for="urdAddDed">Additional Deduction (₹)</label>
+        <input type="number" id="urdAddDed" name="additional_deduction" min="0" step="0.01" value="0">
+      </div>
+      <div class="field">
+        <label for="urdOverride">Manual Payout Override (₹)</label>
+        <input type="number" id="urdOverride" name="override_value" min="0" step="0.01" placeholder="Optional">
+      </div>
+      <div class="field span-2">
+        <label for="urdOverrideReason">Override Reason (if adjusted)</label>
+        <input id="urdOverrideReason" name="override_reason" placeholder="Optional reason for manual adjustment">
+      </div>
+
+      <div class="field">
+        <label for="urdPayMethod">Payment Mode</label>
+        <select id="urdPayMethod" name="payment_method">
+          {% for m in payment_methods %}
+            <option value="{{ m }}">{{ m }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="urdRef">Reference / UTR No</label>
+        <input id="urdRef" name="reference_no" placeholder="Optional (for UPI / Bank)">
+      </div>
+      <div class="field span-2">
+        <label for="urdNotes">Remarks / Notes</label>
+        <input id="urdNotes" name="notes" placeholder="Optional voucher note">
+      </div>
+    </div>
+
+    <div class="live-calc-strip" style="grid-template-columns: repeat(4, minmax(0, 1fr));">
+      <div class="live-calc-cell">Net Weight<strong id="urdPvNet">0.000 g</strong></div>
+      <div class="live-calc-cell">Fine Weight<strong id="urdPvFine">0.000 g</strong></div>
+      <div class="live-calc-cell">Calculated Value<strong id="urdPvCalc">₹0.00</strong></div>
+      <div class="live-calc-cell">Final Payout<strong id="urdPvFinal">₹0.00</strong></div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+      <button type="reset" class="btn btn-outline" onclick="setTimeout(updateUrdPreview, 20)">Clear</button>
+      <button type="submit" class="btn btn-primary">
+        <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-save"/></svg>
+        <span>Save URD Purchase</span>
+      </button>
+    </div>
+  </form>
+</section>
+
+<!-- History -->
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">URD Purchase History</h2>
+  </div>
+  <form class="filter-bar" method="get" action="{{ url_for('urd.index') }}">
+    <div class="field field-grow">
+      <label>Search</label>
+      <input name="q" value="{{ filters.q }}" placeholder="Voucher no, seller name, mobile, or item">
+    </div>
+    <div class="field">
+      <label>Metal</label>
+      <select name="metal">
+        <option value="">All</option>
+        <option value="Gold" {% if filters.metal == 'Gold' %}selected{% endif %}>Gold</option>
+        <option value="Silver" {% if filters.metal == 'Silver' %}selected{% endif %}>Silver</option>
+        <option value="Other" {% if filters.metal == 'Other' %}selected{% endif %}>Other</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="">All</option>
+        <option value="completed" {% if filters.status == 'completed' %}selected{% endif %}>Completed</option>
+        <option value="cancelled" {% if filters.status == 'cancelled' %}selected{% endif %}>Cancelled</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-outline">Filter</button>
+  </form>
+
+  {% if purchases %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Voucher No</th>
+          <th>Date</th>
+          <th>Seller</th>
+          <th>Metal / Item</th>
+          <th class="num">Gross / Fine (g)</th>
+          <th>Mode</th>
+          <th class="num">Payout</th>
+          <th>Status</th>
+          <th style="text-align:right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in purchases %}
+        <tr>
+          <td class="fw-700">{{ p.purchase_number }}</td>
+          <td>{{ p.purchase_date | date_in }}</td>
+          <td>
+            {{ p.seller_name }}
+            {% if p.seller_mobile %}<div class="muted" style="font-size:11.5px;">{{ p.seller_mobile }}</div>{% endif %}
+          </td>
+          <td>
+            {{ p.metal_type }} ({{ p.tested_purity_bps | bps }}%)
+            {% if p.description %}<div class="muted" style="font-size:11.5px;">{{ p.description }}</div>{% endif %}
+          </td>
+          <td class="num">{{ p.gross_weight_mg | wt }} / <strong>{{ p.fine_weight_mg | wt }}</strong></td>
+          <td>{{ p.payment_method }}{% if p.reference_no %}<div class="muted" style="font-size:11px;">{{ p.reference_no }}</div>{% endif %}</td>
+          <td class="num fw-700">{{ p.final_payout_paise | inr }}</td>
+          <td><span class="badge badge-{{ 'paid' if p.status == 'completed' else 'cancelled' }}">{{ p.status.title() }}</span></td>
+          <td style="text-align:right; white-space:nowrap;">
+            <a href="{{ url_for('urd.print_voucher', purchase_id=p.id) }}" class="btn btn-outline btn-sm">Voucher</a>
+            {% if p.status == 'completed' and is_admin %}
+            <button type="button" class="btn btn-danger-outline btn-sm" onclick="openCancelUrd({{ p.id }}, '{{ p.purchase_number }}')">Cancel</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-exchange"/></svg>
+    <h4>No URD Purchases Yet</h4>
+    <p>Record old gold or silver purchases paid via Cash, UPI, or Bank Transfer above.</p>
+  </div>
+  {% endif %}
+</section>
+
+<!-- Cancel URD Modal -->
+<div class="modal-backdrop" id="cancelUrdModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Cancel URD Purchase <span id="cancelUrdNo"></span></h3>
+      <button type="button" class="toast-close" onclick="JewelDesk.closeModal('cancelUrdModal')" style="font-size:20px;">&times;</button>
+    </div>
+    <form method="post" id="cancelUrdForm">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-body">
+        <div class="field">
+          <label for="cancelUrdReason">Cancellation Reason *</label>
+          <textarea id="cancelUrdReason" name="reason" required placeholder="e.g. Entered wrong weight or duplicate voucher"></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" onclick="JewelDesk.closeModal('cancelUrdModal')">Keep</button>
+        <button type="submit" class="btn btn-danger">Confirm Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const URD_RATES = {{ rates_json | safe }};
+  function n(id) {
+    const v = parseFloat(document.getElementById(id)?.value || "0");
+    return Number.isFinite(v) ? v : 0;
+  }
+  function updateUrdPreview() {
+    const grossMg = Math.round(n("urdGross") * 1000);
+    const dedMg = Math.round(n("urdDedWt") * 1000);
+    const netMg = Math.max(0, grossMg - dedMg);
+    const purityBps = Math.round(n("urdPurity") * 100);
+    const fineMg = Math.round((netMg * purityBps) / 10000);
+    const ratePaise = Math.round(n("urdRate") * 100);
+    const rawPaise = Math.round((fineMg * ratePaise) / 1000);
+    const dedPctPaise = Math.round((rawPaise * Math.round(n("urdDedPct") * 100)) / 10000);
+    const addDedPaise = Math.round(n("urdAddDed") * 100);
+    const calcPaise = Math.max(0, rawPaise - dedPctPaise - addDedPaise);
+    const ovRaw = document.getElementById("urdOverride").value.trim();
+    const finalPaise = ovRaw !== "" ? Math.max(0, Math.round(parseFloat(ovRaw || "0") * 100)) : calcPaise;
+
+    document.getElementById("urdPvNet").textContent = (netMg / 1000).toFixed(3) + " g";
+    document.getElementById("urdPvFine").textContent = (fineMg / 1000).toFixed(3) + " g";
+    document.getElementById("urdPvCalc").textContent = JewelDesk.formatINR(calcPaise / 100);
+    document.getElementById("urdPvFinal").textContent = JewelDesk.formatINR(finalPaise / 100);
+  }
+  function openCancelUrd(id, no) {
+    document.getElementById("cancelUrdNo").textContent = no;
+    document.getElementById("cancelUrdForm").action = `/urd/${id}/cancel`;
+    document.getElementById("cancelUrdReason").value = "";
+    JewelDesk.openModal("cancelUrdModal");
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    ["urdGross", "urdDedWt", "urdPurity", "urdRate", "urdDedPct", "urdAddDed", "urdOverride"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("input", updateUrdPreview);
+    });
+    document.getElementById("urdMetal").addEventListener("change", (e) => {
+      const m = e.target.value;
+      if (URD_RATES[m] !== undefined && URD_RATES[m] > 0) {
+        document.getElementById("urdRate").value = URD_RATES[m].toFixed(2);
+      }
+      document.getElementById("urdPurity").value = m === "Silver" ? "80" : "91.6";
+      updateUrdPreview();
+    });
+    updateUrdPreview();
+
+    // Prevent mouse wheel from accidentally altering number fields
+    document.addEventListener("wheel", (e) => {
+      const t = e.target;
+      if (t && t.tagName === "INPUT" && t.type === "number" && document.activeElement === t) {
+        t.blur();
+      }
+    }, { passive: true });
+
+    // Customer lookup autocomplete
+    const input = document.getElementById("urdCustSearch");
+    const list = document.getElementById("urdCustDropdown");
+    let timer = null;
+    async function load(q) {
+      try {
+        const res = await JewelDesk.getJSON("/api/customers/search?q=" + encodeURIComponent(q));
+        const rows = res.customers || [];
+        if (!rows.length) {
+          list.innerHTML = `<div class="autocomplete-item muted">No matches found.</div>`;
+        } else {
+          list.innerHTML = rows.map((c, i) => `<div class="autocomplete-item" data-idx="${i}"><strong>${JewelDesk.escapeHtml(c.full_name)}</strong><div class="autocomplete-sub">${JewelDesk.escapeHtml(c.mobile || "No mobile")}</div></div>`).join("");
+          list.querySelectorAll("[data-idx]").forEach((el) => {
+            el.addEventListener("click", () => {
+              const c = rows[parseInt(el.dataset.idx, 10)];
+              document.getElementById("urdCustId").value = c.id;
+              document.getElementById("urdSellerName").value = c.full_name || "";
+              document.getElementById("urdSellerMobile").value = c.mobile || "";
+              document.getElementById("urdSellerAddress").value = c.address || "";
+              document.getElementById("urdIdProof").value = c.pan || "";
+              list.classList.remove("open");
+              input.value = "";
+            });
+          });
+        }
+        list.classList.add("open");
+      } catch (_e) {
+        list.classList.remove("open");
+      }
+    }
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => load(input.value.trim()), 180); });
+    input.addEventListener("focus", () => load(input.value.trim()));
+    document.addEventListener("click", (e) => { if (!input.contains(e.target) && !list.contains(e.target)) list.classList.remove("open"); });
+  });
+</script>
+{% endblock %}

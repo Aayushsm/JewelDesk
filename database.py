@@ -139,11 +139,15 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     default_making_value_paise INTEGER NOT NULL DEFAULT 0,
     default_wastage_bps INTEGER NOT NULL DEFAULT 0,
     default_stone_charge_paise INTEGER NOT NULL DEFAULT 0,
+    vendor_wastage_bps INTEGER NOT NULL DEFAULT 0,
+    vendor_making_type TEXT NOT NULL DEFAULT 'per_gram',
+    vendor_making_value_paise INTEGER NOT NULL DEFAULT 0,
     hsn_code TEXT NOT NULL DEFAULT '7113',
     huid TEXT NOT NULL DEFAULT '',
     supplier_name TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'sold', 'reserved', 'archived')),
     notes TEXT NOT NULL DEFAULT '',
+    photo_filename TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -253,6 +257,7 @@ CREATE TABLE IF NOT EXISTS invoice_items (
     item_discount_paise INTEGER NOT NULL DEFAULT 0,
     line_total_paise INTEGER NOT NULL DEFAULT 0,
     stock_mode TEXT NOT NULL DEFAULT 'none',
+    vendor_code TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
     FOREIGN KEY (inventory_item_id) REFERENCES inventory_items(id) ON DELETE SET NULL
 );
@@ -357,6 +362,45 @@ CREATE TABLE IF NOT EXISTS pending_stock_items (
 
 CREATE INDEX IF NOT EXISTS idx_pending_stock_status ON pending_stock_items (status, id DESC);
 
+CREATE TABLE IF NOT EXISTS urd_purchases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    purchase_number TEXT NOT NULL UNIQUE,
+    financial_year TEXT NOT NULL,
+    seq_number INTEGER NOT NULL,
+    purchase_date TEXT NOT NULL,
+    customer_id INTEGER,
+    seller_name TEXT NOT NULL,
+    seller_mobile TEXT NOT NULL DEFAULT '',
+    seller_address TEXT NOT NULL DEFAULT '',
+    seller_id_proof TEXT NOT NULL DEFAULT '',
+    metal_type TEXT NOT NULL CHECK (metal_type IN ('Gold', 'Silver', 'Other')),
+    description TEXT NOT NULL DEFAULT '',
+    gross_weight_mg INTEGER NOT NULL DEFAULT 0,
+    deduction_weight_mg INTEGER NOT NULL DEFAULT 0,
+    net_weight_mg INTEGER NOT NULL DEFAULT 0,
+    tested_purity_bps INTEGER NOT NULL DEFAULT 0,
+    fine_weight_mg INTEGER NOT NULL DEFAULT 0,
+    base_rate_paise_per_gram INTEGER NOT NULL DEFAULT 0,
+    deduction_bps INTEGER NOT NULL DEFAULT 0,
+    deduction_percent_paise INTEGER NOT NULL DEFAULT 0,
+    additional_deduction_paise INTEGER NOT NULL DEFAULT 0,
+    calculated_value_paise INTEGER NOT NULL DEFAULT 0,
+    final_payout_paise INTEGER NOT NULL DEFAULT 0,
+    is_manual_override INTEGER NOT NULL DEFAULT 0,
+    override_reason TEXT NOT NULL DEFAULT '',
+    payment_method TEXT NOT NULL DEFAULT 'Cash',
+    reference_no TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed', 'cancelled')),
+    cancel_reason TEXT NOT NULL DEFAULT '',
+    cancelled_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_urd_date ON urd_purchases (purchase_date DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     action TEXT NOT NULL,
@@ -414,6 +458,18 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     item_cols = {r["name"] for r in conn.execute("PRAGMA table_info(invoice_items)").fetchall()}
     if "stock_mode" not in item_cols:
         conn.execute("ALTER TABLE invoice_items ADD COLUMN stock_mode TEXT NOT NULL DEFAULT 'none'")
+    if "vendor_code" not in item_cols:
+        conn.execute("ALTER TABLE invoice_items ADD COLUMN vendor_code TEXT NOT NULL DEFAULT ''")
+
+    inv_cols = {r["name"] for r in conn.execute("PRAGMA table_info(inventory_items)").fetchall()}
+    if "vendor_wastage_bps" not in inv_cols:
+        conn.execute("ALTER TABLE inventory_items ADD COLUMN vendor_wastage_bps INTEGER NOT NULL DEFAULT 0")
+    if "vendor_making_type" not in inv_cols:
+        conn.execute("ALTER TABLE inventory_items ADD COLUMN vendor_making_type TEXT NOT NULL DEFAULT 'per_gram'")
+    if "vendor_making_value_paise" not in inv_cols:
+        conn.execute("ALTER TABLE inventory_items ADD COLUMN vendor_making_value_paise INTEGER NOT NULL DEFAULT 0")
+    if "photo_filename" not in inv_cols:
+        conn.execute("ALTER TABLE inventory_items ADD COLUMN photo_filename TEXT NOT NULL DEFAULT ''")
 
 
 def init_db(db_path: Path | str | None = None) -> None:

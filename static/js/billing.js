@@ -7,7 +7,8 @@
   const WT_DEC = (cfg.defaults && cfg.defaults.weight_decimals) || 3;
 
   const state = {
-    draftId: cfg.draft ? cfg.draft.id : null,
+    draftId: cfg.draft && !cfg.editing_finalized ? cfg.draft.id : null,
+    editInvoiceId: cfg.editing_finalized && cfg.draft ? cfg.draft.id : null,
     clientToken: cfg.client_token || String(Date.now()),
     items: [],
     exchanges: [],
@@ -160,6 +161,7 @@
       item_discount: document.getElementById("itemDiscount").value || "0",
       hsn_code: document.getElementById("itemHsn").value.trim() || "7113",
       description: document.getElementById("itemDesc").value.trim(),
+      vendor_code: (document.getElementById("itemVendorCode") ? document.getElementById("itemVendorCode").value.trim().toUpperCase() : ""),
       huid: document.getElementById("itemHuid").value.trim().toUpperCase(),
     };
   }
@@ -186,6 +188,7 @@
     document.getElementById("itemDiscount").value = "0";
     document.getElementById("itemHsn").value = (cfg.defaults && cfg.defaults.hsn_gold) || "7113";
     document.getElementById("itemDesc").value = "";
+    if (document.getElementById("itemVendorCode")) document.getElementById("itemVendorCode").value = "";
     document.getElementById("itemHuid").value = "";
     const smEl = document.getElementById("itemStockMode");
     const hintEl = document.getElementById("itemLinkedStockHint");
@@ -272,7 +275,7 @@
         <tr>
           <td>
             <div class="fw-600">${JD.escapeHtml(item.product_name)}${item.stock_mode === "add_later" && !item.inventory_item_id ? ' <span class="badge badge-draft" style="font-size:10px; margin-left:4px;">Stock later</span>' : ""}</div>
-            <div class="muted" style="font-size:11.5px;">${JD.escapeHtml(item.category)}${item.product_code ? " · #" + JD.escapeHtml(item.product_code) : ""} · Qty ${c.qty}</div>
+            <div class="muted" style="font-size:11.5px;">${JD.escapeHtml(item.category)}${item.product_code ? " · #" + JD.escapeHtml(item.product_code) : ""}${item.vendor_code ? " · V:" + JD.escapeHtml(item.vendor_code) : ""} · Qty ${c.qty}</div>
           </td>
           <td>${JD.escapeHtml(item.metal_type)} ${JD.escapeHtml(item.purity)}</td>
           <td class="num">${mgToStr(c.grossMg)} / <strong>${mgToStr(c.netMg)}</strong></td>
@@ -315,6 +318,7 @@
         document.getElementById("itemDiscount").value = item.item_discount;
         document.getElementById("itemHsn").value = item.hsn_code;
         document.getElementById("itemDesc").value = item.description || "";
+        if (document.getElementById("itemVendorCode")) document.getElementById("itemVendorCode").value = item.vendor_code || "";
         document.getElementById("itemHuid").value = item.huid || "";
         const smEl = document.getElementById("itemStockMode");
         const hintEl = document.getElementById("itemLinkedStockHint");
@@ -571,6 +575,7 @@
     const payload = {
       action,
       draft_id: state.draftId,
+      edit_invoice_id: state.editInvoiceId,
       client_token: state.clientToken,
       invoice_date: document.getElementById("invoiceDate").value,
       customer_id: document.getElementById("customerId").value || null,
@@ -700,6 +705,7 @@
         item_discount: (it.item_discount_paise / 100).toFixed(2),
         hsn_code: it.hsn_code || "7113",
         description: it.description || "",
+        vendor_code: it.vendor_code || "",
         huid: it.huid || "",
         stock_mode: it.inventory_item_id ? "linked" : (it.stock_mode === "add_later" ? "add_later" : "none"),
       };
@@ -717,6 +723,17 @@
       manual_value: ex.is_manual_override ? (ex.final_value_paise / 100).toFixed(2) : "",
       override_reason: ex.override_reason || "",
     }));
+
+    if (cfg.editing_finalized && Array.isArray(draft.payments)) {
+      const activePays = draft.payments.filter((p) => !p.is_reversed);
+      if (activePays.length > 0) {
+        state.payments = activePays.map((p) => ({
+          method: p.payment_method || "Cash",
+          amount: (p.amount_paise / 100).toFixed(2),
+          reference_no: p.reference_no || "",
+        }));
+      }
+    }
   }
 
   function setLinkedCustomerBadge(linked) {
@@ -896,7 +913,20 @@
 
     document.getElementById("saveAndPrintBtn").addEventListener("click", () => saveBill("finalize", true));
     document.getElementById("saveOnlyBtn").addEventListener("click", () => saveBill("finalize", false));
-    document.getElementById("saveDraftBtn").addEventListener("click", () => saveBill("draft", false));
+    const saveDraftBtn = document.getElementById("saveDraftBtn");
+    if (saveDraftBtn) saveDraftBtn.addEventListener("click", () => saveBill("draft", false));
+
+    // Disable mouse-wheel scroll changing values of numeric inputs on the Billing tab
+    document.addEventListener(
+      "wheel",
+      (e) => {
+        const target = e.target;
+        if (target && target.tagName === "INPUT" && target.type === "number" && document.activeElement === target) {
+          target.blur();
+        }
+      },
+      { passive: true }
+    );
 
     // Customer & Inventory Autocomplete
     setupAutocomplete(

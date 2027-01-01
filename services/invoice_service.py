@@ -87,14 +87,22 @@ def _generate_customer_code(conn: sqlite3.Connection) -> str:
 def save_invoice(
     conn: sqlite3.Connection,
     payload: dict[str, Any],
+    *,
+    allow_edit_finalized: bool = False,
 ) -> dict[str, Any]:
-    """Create or finalize an invoice atomically within the caller's SQLite transaction.
+    """Create, finalize, or edit an invoice atomically within the caller's SQLite transaction.
 
     Validates all calculations independently on the server, updates inventory, records
-    initial split payments, and persists permanent snapshots for finalized invoices.
+    split payments, and persists permanent snapshots for finalized invoices.
     """
+    edit_invoice_id = payload.get("edit_invoice_id")
+    if edit_invoice_id in ("", None, 0, "0"):
+        edit_invoice_id = None
+    else:
+        edit_invoice_id = int(edit_invoice_id)
+
     client_token = str(payload.get("client_token") or "").strip() or None
-    if client_token:
+    if client_token and not edit_invoice_id:
         existing = conn.execute(
             "SELECT id, invoice_number, status FROM invoices WHERE client_token = ?",
             (client_token,),
@@ -107,7 +115,7 @@ def save_invoice(
                 "duplicate": True,
             }
 
-    target_status = "draft" if payload.get("action") == "draft" else "finalized"
+    target_status = "finalized" if edit_invoice_id else ("draft" if payload.get("action") == "draft" else "finalized")
     draft_id = payload.get("draft_id")
     if draft_id in ("", None, 0, "0"):
         draft_id = None
@@ -219,8 +227,95 @@ def save_invoice(
     notes = str(payload.get("notes") or "").strip()
     now = now_iso()
 
-    # Reuse existing draft row if updating a draft, or convert draft into finalized invoice.
-    if draft_id:
+    # Reuse existing row when editing a saved finalized invoice OR updating/finalizing a draft.
+    is_editing_finalized = False
+    if edit_invoice_id:
+        if not allow_edit_finalized:
+            raise ValueError("Admin access is required to edit a saved invoice.")
+        existing_inv = conn.execute("SELECT * FROM invoices WHERE id = ?", (edit_invoice_id,)).fetchone()
+        if not existing_inv:
+            raise ValueError("Invoice not found.")
+        if existing_inv["status"] == "cancelled":
+            raise ValueError("Cancelled invoices cannot be edited.")
+        if existing_inv["status"] != "finalized":
+            raise ValueError("Use Resume to edit a draft invoice.")
+
+        is_editing_finalized = True
+        inv_number = existing_inv["invoice_number"]
+        fy = existing_inv["financial_year"]
+        seq = existing_inv["seq_number"]
+
+        # Restore previously deducted inventory tags so updated items re-deduct cleanly.
+        prev_linked = conn.execute(
+            "SELECT inventory_item_id, quantity, net_weight_mg FROM invoice_items WHERE invoice_id = ? AND inventory_item_id IS NOT NULL",
+            (edit_invoice_id,),
+        ).fetchall()
+        for prev in prev_linked:
+            restore_stock_for_cancellation(
+                conn,
+                int(prev["inventory_item_id"]),
+                int(prev["quantity"]),
+                int(prev["net_weight_mg"]),
+                edit_invoice_id,
+                inv_number,
+            )
+
+        # Mark old pending stock records superseded; any still marked add_later will be recreated.
+        conn.execute(
+            """
+            UPDATE pending_stock_items
+            SET status = 'dismissed', resolution_note = 'Updated during invoice edit', resolved_at = ?
+            WHERE invoice_id = ? AND status = 'pending'
+            """,
+            (now, edit_invoice_id),
+        )
+        # Reverse prior active payments so the edited payment rows accurately represent collections.
+        conn.execute(
+            """
+            UPDATE payments
+            SET is_reversed = 1, reversal_reason = 'Updated during invoice edit', reversed_at = ?
+            WHERE invoice_id = ? AND is_reversed = 0
+            """,
+            (now, edit_invoice_id),
+        )
+        conn.execute("DELETE FROM invoice_items WHERE invoice_id = ?", (edit_invoice_id,))
+        conn.execute("DELETE FROM old_metal_exchanges WHERE invoice_id = ?", (edit_invoice_id,))
+
+        preserved_shop_snapshot = existing_inv["shop_snapshot_json"] or json.dumps(shop_snapshot)
+        conn.execute(
+            """
+            UPDATE invoices SET
+                invoice_date = ?, customer_id = ?, customer_name = ?,
+                customer_mobile = ?, customer_address = ?, customer_gstin = ?, customer_pan = ?,
+                is_walk_in = ?, tax_mode = ?, cgst_bps = ?, sgst_bps = ?, igst_bps = ?,
+                total_metal_value_paise = ?, total_wastage_paise = ?, total_making_paise = ?,
+                total_stone_paise = ?, total_other_paise = ?, total_item_discount_paise = ?,
+                subtotal_paise = ?, bill_discount_type = ?, bill_discount_value = ?,
+                bill_discount_paise = ?, taxable_amount_paise = ?, cgst_paise = ?,
+                sgst_paise = ?, igst_paise = ?, total_tax_paise = ?, gross_invoice_paise = ?,
+                round_off_paise = ?, total_invoice_paise = ?, exchange_credit_paise = ?,
+                final_payable_paise = ?, amount_paid_paise = ?, balance_due_paise = ?,
+                change_returned_paise = ?, payment_status = ?, notes = ?,
+                shop_snapshot_json = ?, calculation_snapshot_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                invoice_date, customer_id, customer_name, customer_mobile,
+                customer_address, customer_gstin, customer_pan, is_walk_in,
+                calc["tax_mode"], calc["cgst_bps"], calc["sgst_bps"], calc["igst_bps"],
+                calc["total_metal_value_paise"], calc["total_wastage_paise"], calc["total_making_paise"],
+                calc["total_stone_paise"], calc["total_other_paise"], calc["total_item_discount_paise"],
+                calc["subtotal_paise"], calc["bill_discount_type"], calc["bill_discount_value"],
+                calc["bill_discount_paise"], calc["taxable_amount_paise"], calc["cgst_paise"],
+                calc["sgst_paise"], calc["igst_paise"], calc["total_tax_paise"], calc["gross_invoice_paise"],
+                calc["round_off_paise"], calc["total_invoice_paise"], calc["exchange_credit_paise"],
+                calc["final_payable_paise"], calc["amount_paid_paise"], calc["balance_due_paise"],
+                calc["change_returned_paise"], calc["payment_status"], notes,
+                preserved_shop_snapshot, json.dumps(calc_snapshot), now, edit_invoice_id,
+            ),
+        )
+        invoice_id = edit_invoice_id
+    elif draft_id:
         existing_draft = conn.execute("SELECT * FROM invoices WHERE id = ?", (draft_id,)).fetchone()
         if not existing_draft:
             raise ValueError("Draft invoice not found.")
@@ -334,7 +429,7 @@ def save_invoice(
                 net_weight_mg, rate_paise_per_gram, metal_value_paise, wastage_bps,
                 wastage_weight_mg, wastage_amount_paise, making_charge_type,
                 making_charge_input, making_amount_paise, stone_charge_paise,
-                other_charge_paise, item_discount_paise, line_total_paise, stock_mode
+                other_charge_paise, item_discount_paise, line_total_paise, stock_mode, vendor_code
             ) VALUES (
                 ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?, ?, ?,
@@ -342,7 +437,7 @@ def save_invoice(
                 ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?,
-                ?, ?, ?, ?
+                ?, ?, ?, ?, ?
             )
             """,
             (
@@ -354,7 +449,7 @@ def save_invoice(
                 item["wastage_weight_mg"], item["wastage_amount_paise"], item["making_charge_type"],
                 item["making_charge_input"], item["making_amount_paise"], item["stone_charge_paise"],
                 item["other_charge_paise"], item["item_discount_paise"], item["line_total_paise"],
-                item.get("stock_mode", "none"),
+                item.get("stock_mode", "none"), item.get("vendor_code", ""),
             ),
         )
         inv_item_id = cur_item.lastrowid
@@ -456,9 +551,12 @@ def save_invoice(
                 "UPDATE invoices SET change_returned_paise = ? WHERE id = ?",
                 (change_to_return, invoice_id),
             )
-        set_setting(conn, "invoice_next_seq", str(seq + 1))
-        set_setting(conn, "invoice_next_seq_fy", fy)
-        log_audit(conn, "finalize", "invoice", invoice_id, f"Finalized {inv_number}")
+        if is_editing_finalized:
+            log_audit(conn, "edit_finalized", "invoice", invoice_id, f"Edited saved invoice {inv_number}")
+        else:
+            set_setting(conn, "invoice_next_seq", str(seq + 1))
+            set_setting(conn, "invoice_next_seq_fy", fy)
+            log_audit(conn, "finalize", "invoice", invoice_id, f"Finalized {inv_number}")
     else:
         log_audit(conn, "save_draft", "invoice", invoice_id, f"Saved draft {inv_number}")
 
@@ -606,6 +704,7 @@ def duplicate_invoice_as_draft(conn: sqlite3.Connection, invoice_id: int) -> dic
                 "other_charges": item["other_charge_paise"] / 100.0,
                 "item_discount": item["item_discount_paise"] / 100.0,
                 "stock_mode": item.get("stock_mode") if item.get("stock_mode") in ("add_later", "none") else "none",
+                "vendor_code": item.get("vendor_code") or "",
             }
         )
 

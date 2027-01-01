@@ -19,6 +19,11 @@
       {% else %}
         <a href="{{ url_for('invoices.print_invoice', invoice_id=invoice.id, duplicate=1) }}" class="tbtn">Duplicate Label</a>
       {% endif %}
+      <a href="{{ wa_url }}" target="_blank" rel="noopener noreferrer" class="tbtn"
+         style="background:#1F8F4C; color:#fff; border-color:#1F8F4C;"
+         title="{{ 'Open WhatsApp chat with customer' if wa_has_phone else 'No mobile saved — choose contact in WhatsApp' }}">
+        Send on WhatsApp
+      </a>
       <button type="button" class="tbtn tbtn-gold" onclick="window.print()">Print / Save as PDF</button>
     </div>
   </div>
@@ -94,7 +99,6 @@
           <th class="r">Gross (g)</th>
           <th class="r">Net (g)</th>
           <th class="r">Rate/g</th>
-          <th class="r">Wastage</th>
           <th class="r">Making</th>
           <th class="r">Other</th>
           <th class="r">Amount (₹)</th>
@@ -121,10 +125,6 @@
           <td class="r">{{ it.gross_weight_mg | wt }}</td>
           <td class="r"><strong>{{ it.net_weight_mg | wt }}</strong></td>
           <td class="r">{{ it.rate_paise_per_gram | inr }}</td>
-          <td class="r">
-            {{ it.wastage_amount_paise | inr }}
-            {% if it.wastage_bps > 0 %}<div class="inv-item-sub">{{ it.wastage_bps | bps }}%</div>{% endif %}
-          </td>
           <td class="r">
             {{ it.making_amount_paise | inr }}
             <div class="inv-item-sub">
@@ -213,11 +213,9 @@
 
       <div>
         <table class="inv-totals">
-          <tr><td>Metal Value</td><td>{{ invoice.total_metal_value_paise | inr }}</td></tr>
           {% if invoice.total_wastage_paise > 0 %}
           <tr><td>Wastage Charges</td><td>{{ invoice.total_wastage_paise | inr }}</td></tr>
           {% endif %}
-          <tr><td>Making Charges</td><td>{{ invoice.total_making_paise | inr }}</td></tr>
           {% if invoice.total_stone_paise > 0 %}
           <tr><td>Stone Charges</td><td>{{ invoice.total_stone_paise | inr }}</td></tr>
           {% endif %}
@@ -227,7 +225,6 @@
           {% if invoice.total_item_discount_paise > 0 %}
           <tr><td>Item Discounts</td><td>-{{ invoice.total_item_discount_paise | inr }}</td></tr>
           {% endif %}
-          <tr><td><strong>Subtotal</strong></td><td><strong>{{ invoice.subtotal_paise | inr }}</strong></td></tr>
           {% if invoice.bill_discount_paise > 0 %}
           <tr><td>Discount</td><td>-{{ invoice.bill_discount_paise | inr }}</td></tr>
           {% endif %}
