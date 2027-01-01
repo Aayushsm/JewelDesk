@@ -6,7 +6,7 @@ from flask import Blueprint, flash, jsonify, redirect, render_template, request,
 
 from database import get_conn, get_settings, log_audit, now_iso
 from services.invoice_service import _generate_customer_code
-from services.security import login_required
+from services.security import admin_required, login_required
 
 customers_bp = Blueprint("customers", __name__)
 
@@ -203,7 +203,7 @@ def save():
 
 
 @customers_bp.route("/customers/<int:customer_id>/archive", methods=["POST"])
-@login_required
+@admin_required
 def toggle_archive(customer_id: int):
     action = request.form.get("action", "archive")
     archived = 1 if action == "archive" else 0
@@ -271,4 +271,38 @@ def api_create():
             ),
         )
         cust = dict(conn.execute("SELECT id, customer_code, full_name, mobile, address, gstin, pan FROM customers WHERE id = ?", (cur.lastrowid,)).fetchone())
+    return jsonify({"ok": True, "customer": cust})
+
+
+@customers_bp.route("/api/customers/<int:customer_id>/update", methods=["POST"])
+@login_required
+def api_update(customer_id: int):
+    data = request.get_json(silent=True) or {}
+    full_name = str(data.get("full_name", "")).strip()
+    if not full_name:
+        return jsonify({"ok": False, "error": "Customer name is required."}), 400
+    mobile = str(data.get("mobile", "")).strip()
+    address = str(data.get("address", "")).strip()
+    gstin = str(data.get("gstin", "")).strip().upper()
+    pan = str(data.get("pan", "")).strip().upper()
+
+    with get_conn() as conn:
+        existing = conn.execute("SELECT id FROM customers WHERE id = ?", (customer_id,)).fetchone()
+        if not existing:
+            return jsonify({"ok": False, "error": "Customer record not found."}), 404
+        conn.execute(
+            """
+            UPDATE customers
+            SET full_name = ?, mobile = ?, address = ?, gstin = ?, pan = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (full_name, mobile, address, gstin, pan, now_iso(), customer_id),
+        )
+        log_audit(conn, "update", "customer", customer_id, f"Updated from billing: {full_name}")
+        cust = dict(
+            conn.execute(
+                "SELECT id, customer_code, full_name, mobile, address, gstin, pan FROM customers WHERE id = ?",
+                (customer_id,),
+            ).fetchone()
+        )
     return jsonify({"ok": True, "customer": cust})

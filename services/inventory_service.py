@@ -2,9 +2,81 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from database import now_iso
+
+CATEGORY_TAG_PREFIXES = {
+    "ring": "RG",
+    "necklace": "NK",
+    "chain": "CH",
+    "mangalsutra": "MS",
+    "earrings": "ER",
+    "earring": "ER",
+    "bangles": "BG",
+    "bangle": "BG",
+    "bracelet": "BR",
+    "pendant": "PD",
+    "pandel": "PD",
+    "nose pin": "NP",
+    "nosepin": "NP",
+    "anklet": "AK",
+    "payal": "AK",
+    "toe ring": "TR",
+    "coin": "CN",
+    "silver articles": "SA",
+    "other": "JW",
+}
+
+
+def _derive_tag_prefix(category: str = "", product_name: str = "") -> str:
+    """Derive a short uppercase prefix resembling the item category or name."""
+    cat_key = (category or "").strip().lower()
+    if cat_key in CATEGORY_TAG_PREFIXES and cat_key != "other":
+        return CATEGORY_TAG_PREFIXES[cat_key]
+
+    name_lower = (product_name or "").strip().lower()
+    for word in re.findall(r"[a-z]+", name_lower):
+        if word in CATEGORY_TAG_PREFIXES:
+            return CATEGORY_TAG_PREFIXES[word]
+
+    source = category if cat_key and cat_key != "other" else (product_name or category)
+    letters = re.sub(r"[^A-Za-z]", "", source or "").upper()
+    if len(letters) >= 2:
+        return letters[:2]
+    if len(letters) == 1:
+        return letters + "J"
+    return "JW"
+
+
+def generate_tag_number(
+    conn: sqlite3.Connection,
+    category: str = "",
+    product_name: str = "",
+) -> str:
+    """Generate the next unique tag number for an item (e.g. BR0001, RG0002)."""
+    prefix = _derive_tag_prefix(category, product_name)
+    rows = conn.execute(
+        "SELECT tag_number FROM inventory_items WHERE UPPER(tag_number) LIKE ?",
+        (f"{prefix}%",),
+    ).fetchall()
+    pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$", re.IGNORECASE)
+    max_seq = 0
+    for row in rows:
+        match = pattern.match(str(row["tag_number"] or "").strip())
+        if match:
+            max_seq = max(max_seq, int(match.group(1)))
+
+    seq = max_seq + 1
+    candidate = f"{prefix}{seq:04d}"
+    while conn.execute(
+        "SELECT 1 FROM inventory_items WHERE UPPER(tag_number) = ?",
+        (candidate,),
+    ).fetchone():
+        seq += 1
+        candidate = f"{prefix}{seq:04d}"
+    return candidate
 
 
 def adjust_stock_for_sale(

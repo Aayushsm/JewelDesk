@@ -325,7 +325,7 @@ def save_invoice(
 
     # Save line items
     for idx, item in enumerate(calc["items"]):
-        conn.execute(
+        cur_item = conn.execute(
             """
             INSERT INTO invoice_items (
                 invoice_id, inventory_item_id, line_order, product_name, product_code,
@@ -334,7 +334,7 @@ def save_invoice(
                 net_weight_mg, rate_paise_per_gram, metal_value_paise, wastage_bps,
                 wastage_weight_mg, wastage_amount_paise, making_charge_type,
                 making_charge_input, making_amount_paise, stone_charge_paise,
-                other_charge_paise, item_discount_paise, line_total_paise
+                other_charge_paise, item_discount_paise, line_total_paise, stock_mode
             ) VALUES (
                 ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?, ?, ?,
@@ -342,7 +342,7 @@ def save_invoice(
                 ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?,
-                ?, ?, ?
+                ?, ?, ?, ?
             )
             """,
             (
@@ -354,8 +354,10 @@ def save_invoice(
                 item["wastage_weight_mg"], item["wastage_amount_paise"], item["making_charge_type"],
                 item["making_charge_input"], item["making_amount_paise"], item["stone_charge_paise"],
                 item["other_charge_paise"], item["item_discount_paise"], item["line_total_paise"],
+                item.get("stock_mode", "none"),
             ),
         )
+        inv_item_id = cur_item.lastrowid
         if target_status == "finalized" and item["inventory_item_id"]:
             adjust_stock_for_sale(
                 conn,
@@ -364,6 +366,25 @@ def save_invoice(
                 item["net_weight_mg"],
                 invoice_id,
                 inv_number,
+            )
+        elif target_status == "finalized" and not item["inventory_item_id"] and item.get("stock_mode") == "add_later":
+            conn.execute(
+                """
+                INSERT INTO pending_stock_items (
+                    invoice_id, invoice_item_id, invoice_number, product_name, product_code,
+                    category, metal_type, purity, hsn_code, huid, quantity,
+                    gross_weight_mg, stone_weight_mg, other_deduction_mg, net_weight_mg,
+                    making_charge_type, making_charge_input, wastage_bps, stone_charge_paise,
+                    status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                """,
+                (
+                    invoice_id, inv_item_id, inv_number, item["product_name"], item["product_code"],
+                    item["category"], item["metal_type"], item["purity"], item["hsn_code"], item["huid"],
+                    item["quantity"], item["gross_weight_mg"], item["stone_weight_mg"],
+                    item["other_deduction_mg"], item["net_weight_mg"], item["making_charge_type"],
+                    item["making_charge_input"], item["wastage_bps"], item["stone_charge_paise"], now,
+                ),
             )
 
     # Save old metal exchange entries
@@ -523,6 +544,14 @@ def cancel_invoice(conn: sqlite3.Connection, invoice_id: int, reason: str) -> No
     )
     conn.execute(
         """
+        UPDATE pending_stock_items
+        SET status = 'dismissed', resolution_note = ?, resolved_at = ?
+        WHERE invoice_id = ? AND status = 'pending'
+        """,
+        (f"Invoice cancelled: {reason}", now, invoice_id),
+    )
+    conn.execute(
+        """
         UPDATE payments
         SET is_reversed = 1, reversal_reason = ?, reversed_at = ?
         WHERE invoice_id = ? AND is_reversed = 0
@@ -576,6 +605,7 @@ def duplicate_invoice_as_draft(conn: sqlite3.Connection, invoice_id: int) -> dic
                 "stone_charges": item["stone_charge_paise"] / 100.0,
                 "other_charges": item["other_charge_paise"] / 100.0,
                 "item_discount": item["item_discount_paise"] / 100.0,
+                "stock_mode": item.get("stock_mode") if item.get("stock_mode") in ("add_later", "none") else "none",
             }
         )
 

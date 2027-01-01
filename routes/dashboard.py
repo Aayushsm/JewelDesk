@@ -7,7 +7,7 @@ from flask import Blueprint, render_template
 from database import get_conn, today_iso
 from services.rate_service import get_latest_rates, is_rate_outdated
 from services.report_service import get_last_7_days_sales
-from services.security import login_required
+from services.security import admin_required, is_admin, login_required
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
@@ -15,6 +15,9 @@ dashboard_bp = Blueprint("dashboard", __name__)
 @dashboard_bp.route("/")
 @login_required
 def index():
+    if not is_admin():
+        from flask import redirect, url_for
+        return redirect(url_for("billing.index"))
     today = today_iso()
     month_start = today[:7] + "-01"
 

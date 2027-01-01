@@ -8,7 +8,7 @@ from config import PAYMENT_METHODS
 from database import get_conn, today_iso
 from services.formatting import amount_in_words_inr
 from services.invoice_service import cancel_invoice, duplicate_invoice_as_draft, get_invoice_full
-from services.security import login_required
+from services.security import admin_required, login_required
 
 invoices_bp = Blueprint("invoices", __name__)
 
@@ -108,7 +108,7 @@ def print_invoice(invoice_id: int):
 
 
 @invoices_bp.route("/invoices/<int:invoice_id>/cancel", methods=["POST"])
-@login_required
+@admin_required
 def cancel(invoice_id: int):
     reason = request.form.get("reason", "").strip()
     try:

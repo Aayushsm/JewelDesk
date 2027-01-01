@@ -24,6 +24,7 @@ from routes.payments import payments_bp
 from routes.rates import rates_bp
 from routes.reports import reports_bp
 from routes.settings import settings_bp
+from routes.tags import tags_bp
 from services.backup_service import maybe_run_auto_backup
 from services.formatting import (
     amount_in_words_inr,
@@ -33,7 +34,7 @@ from services.formatting import (
     format_inr,
     format_weight,
 )
-from services.security import get_csrf_token, register_csrf_protection
+from services.security import current_user_role, get_csrf_token, is_admin, register_csrf_protection
 
 
 def configure_logging(app: Flask) -> None:
@@ -97,6 +98,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             "csrf_token": get_csrf_token,
             "today_display": datetime.now().strftime("%A, %d %B %Y"),
             "current_user_name": session.get("display_name", ""),
+            "current_user_role": current_user_role(),
+            "is_admin": is_admin(),
         }
 
     @app.route("/health")
@@ -124,6 +127,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(invoices_bp)
     app.register_blueprint(customers_bp)
     app.register_blueprint(inventory_bp)
+    app.register_blueprint(tags_bp)
     app.register_blueprint(payments_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(backup_bp)

@@ -135,8 +135,12 @@
   }
 
   function readItemForm() {
+    const invId = document.getElementById("itemInventoryId").value || null;
+    const stockModeEl = document.getElementById("itemStockMode");
+    const stockMode = invId ? "linked" : (stockModeEl ? stockModeEl.value : "add_later");
     return {
-      inventory_item_id: document.getElementById("itemInventoryId").value || null,
+      inventory_item_id: invId,
+      stock_mode: stockMode,
       product_name: document.getElementById("itemName").value.trim(),
       product_code: document.getElementById("itemCode").value.trim(),
       category: document.getElementById("itemCategory").value,
@@ -183,6 +187,16 @@
     document.getElementById("itemHsn").value = (cfg.defaults && cfg.defaults.hsn_gold) || "7113";
     document.getElementById("itemDesc").value = "";
     document.getElementById("itemHuid").value = "";
+    const smEl = document.getElementById("itemStockMode");
+    const hintEl = document.getElementById("itemLinkedStockHint");
+    if (smEl) {
+      smEl.value = "add_later";
+      smEl.disabled = false;
+    }
+    if (hintEl) {
+      hintEl.style.display = "none";
+      hintEl.textContent = "";
+    }
     updateItemPreview();
   }
 
@@ -257,7 +271,7 @@
       return `
         <tr>
           <td>
-            <div class="fw-600">${JD.escapeHtml(item.product_name)}</div>
+            <div class="fw-600">${JD.escapeHtml(item.product_name)}${item.stock_mode === "add_later" && !item.inventory_item_id ? ' <span class="badge badge-draft" style="font-size:10px; margin-left:4px;">Stock later</span>' : ""}</div>
             <div class="muted" style="font-size:11.5px;">${JD.escapeHtml(item.category)}${item.product_code ? " · #" + JD.escapeHtml(item.product_code) : ""} · Qty ${c.qty}</div>
           </td>
           <td>${JD.escapeHtml(item.metal_type)} ${JD.escapeHtml(item.purity)}</td>
@@ -302,6 +316,21 @@
         document.getElementById("itemHsn").value = item.hsn_code;
         document.getElementById("itemDesc").value = item.description || "";
         document.getElementById("itemHuid").value = item.huid || "";
+        const smEl = document.getElementById("itemStockMode");
+        const hintEl = document.getElementById("itemLinkedStockHint");
+        if (item.inventory_item_id) {
+          if (smEl) smEl.disabled = true;
+          if (hintEl) {
+            hintEl.textContent = "Linked to tag " + (item.product_code || item.inventory_item_id);
+            hintEl.style.display = "inline-flex";
+          }
+        } else {
+          if (smEl) {
+            smEl.disabled = false;
+            smEl.value = item.stock_mode === "none" ? "none" : "add_later";
+          }
+          if (hintEl) hintEl.style.display = "none";
+        }
         updateItemPreview();
         document.getElementById("itemName").focus();
       });
@@ -672,6 +701,7 @@
         hsn_code: it.hsn_code || "7113",
         description: it.description || "",
         huid: it.huid || "",
+        stock_mode: it.inventory_item_id ? "linked" : (it.stock_mode === "add_later" ? "add_later" : "none"),
       };
     });
 
@@ -692,6 +722,8 @@
   function setLinkedCustomerBadge(linked) {
     const badge = document.getElementById("linkedCustBadge");
     if (badge) badge.style.display = linked ? "inline-flex" : "none";
+    const updBtn = document.getElementById("updateCustomerBtn");
+    if (updBtn) updBtn.style.display = linked ? "inline-flex" : "none";
   }
 
   let linkedCustomerName = "";
@@ -721,14 +753,36 @@
     renderPaymentRows();
     renderSummary();
 
-    // Unlink existing customerId automatically if the cashier edits the name away from the linked record.
-    document.getElementById("customerName").addEventListener("input", (e) => {
-      const currentId = document.getElementById("customerId").value;
-      if (currentId && e.target.value.trim() !== linkedCustomerName.trim()) {
-        document.getElementById("customerId").value = "";
-        setLinkedCustomerBadge(false);
-      }
-    });
+    // Update details button for an existing linked customer right from the billing screen
+    const updateCustomerBtn = document.getElementById("updateCustomerBtn");
+    if (updateCustomerBtn) {
+      updateCustomerBtn.addEventListener("click", async () => {
+        const custId = document.getElementById("customerId").value;
+        if (!custId) return;
+        const fullName = document.getElementById("customerName").value.trim();
+        if (!fullName) {
+          JD.toast("Customer name cannot be empty.", "warning");
+          document.getElementById("customerName").focus();
+          return;
+        }
+        updateCustomerBtn.disabled = true;
+        try {
+          const res = await JD.postJSON(`/api/customers/${custId}/update`, {
+            full_name: fullName,
+            mobile: document.getElementById("customerMobile").value.trim(),
+            address: document.getElementById("customerAddress").value.trim(),
+            gstin: document.getElementById("customerGstin").value.trim().toUpperCase(),
+            pan: document.getElementById("customerPan").value.trim().toUpperCase(),
+          });
+          linkedCustomerName = res.customer.full_name;
+          JD.toast(`Updated details for ${res.customer.full_name}.`, "success", 2800);
+        } catch (err) {
+          JD.toast(err.message || "Could not update customer details.", "error");
+        } finally {
+          updateCustomerBtn.disabled = false;
+        }
+      });
+    }
 
     // Auto-fill metal rate when metal or purity changes
     const metalEl = document.getElementById("itemMetal");
@@ -888,10 +942,129 @@
         document.getElementById("itemStoneChg").value = (it.default_stone_charge_paise / 100).toFixed(2);
         document.getElementById("itemHsn").value = it.hsn_code || "7113";
         document.getElementById("itemHuid").value = it.huid || "";
+        const smEl = document.getElementById("itemStockMode");
+        const hintEl = document.getElementById("itemLinkedStockHint");
+        if (smEl) smEl.disabled = true;
+        if (hintEl) {
+          hintEl.textContent = "Linked to tag " + it.tag_number;
+          hintEl.style.display = "inline-flex";
+        }
         updateItemPreview();
         JD.toast(`Loaded tag ${it.tag_number}. Verify rate and click Add Item.`, "success", 2500);
       }
     );
+
+    // Pending stock ("Sold but not yet in stock") reconciliation actions
+    function removePendingRow(pendingId) {
+      const row = document.getElementById(`psRow-${pendingId}`);
+      if (row) row.remove();
+      const remaining = document.querySelectorAll(".pending-stock-row").length;
+      const cntEl = document.getElementById("pendingStockCount");
+      if (cntEl) cntEl.textContent = String(remaining);
+      if (remaining === 0) {
+        const card = document.getElementById("pendingStockCard");
+        if (card) card.remove();
+      }
+    }
+
+    window.openPendingAddModal = async function (ps) {
+      document.getElementById("psAddId").value = ps.id;
+      document.getElementById("psAddInvNo").textContent = ps.invoice_number;
+      const psTagEl = document.getElementById("psAddTag");
+      psTagEl.value = ps.product_code || "";
+      document.getElementById("psAddName").value = ps.product_name || "";
+      document.getElementById("psAddCat").value = ps.category || "Other";
+      document.getElementById("psAddMetal").value = ps.metal_type || "Gold";
+      document.getElementById("psAddPurity").value = ps.purity || "22K";
+      document.getElementById("psAddGross").value = (ps.gross_weight_mg / 1000).toFixed(3);
+      document.getElementById("psAddStone").value = (ps.stone_weight_mg / 1000).toFixed(3);
+      document.getElementById("psAddCost").value = "0";
+      document.getElementById("psAddHsn").value = ps.hsn_code || "7113";
+      document.getElementById("psAddHuid").value = ps.huid || "";
+      document.getElementById("psAddSupplier").value = "";
+      JD.openModal("pendingAddModal");
+      if (!psTagEl.value) {
+        try {
+          const res = await JD.getJSON(
+            `/api/inventory/next-tag?category=${encodeURIComponent(ps.category || "")}&product_name=${encodeURIComponent(ps.product_name || "")}`
+          );
+          if (res && res.tag_number && !psTagEl.value) psTagEl.value = res.tag_number;
+        } catch (_e) {}
+      }
+    };
+
+    window.openPendingMatchModal = function (ps) {
+      document.getElementById("psMatchId").value = ps.id;
+      document.getElementById("psMatchSummary").textContent = `${ps.invoice_number} — ${ps.product_name} ${ps.purity} (${(ps.net_weight_mg / 1000).toFixed(3)} g)`;
+      document.getElementById("psMatchSelect").value = "";
+      JD.openModal("pendingMatchModal");
+    };
+
+    window.dismissPendingStock = async function (pendingId) {
+      try {
+        await JD.postJSON(`/api/billing/pending-stock/${pendingId}/dismiss`, {});
+        removePendingRow(pendingId);
+        JD.toast("Marked as no stock effect.", "success", 2400);
+      } catch (err) {
+        JD.toast(err.message || "Could not update record.", "error");
+      }
+    };
+
+    const psAddBtn = document.getElementById("psAddSubmitBtn");
+    if (psAddBtn) {
+      psAddBtn.addEventListener("click", async () => {
+        const pendingId = document.getElementById("psAddId").value;
+        const tag = document.getElementById("psAddTag").value.trim().toUpperCase();
+        psAddBtn.disabled = true;
+        try {
+          const res = await JD.postJSON(`/api/billing/pending-stock/${pendingId}/add`, {
+            tag_number: tag,
+            product_name: document.getElementById("psAddName").value.trim(),
+            category: document.getElementById("psAddCat").value,
+            metal_type: document.getElementById("psAddMetal").value,
+            purity: document.getElementById("psAddPurity").value.trim(),
+            gross_weight: document.getElementById("psAddGross").value,
+            stone_weight: document.getElementById("psAddStone").value,
+            purchase_cost: document.getElementById("psAddCost").value || 0,
+            hsn_code: document.getElementById("psAddHsn").value.trim(),
+            huid: document.getElementById("psAddHuid").value.trim(),
+            supplier_name: document.getElementById("psAddSupplier").value.trim(),
+          });
+          JD.closeModal("pendingAddModal");
+          removePendingRow(pendingId);
+          JD.toast(`Added to stock as ${res.tag_number} (Sold).`, "success", 3000);
+        } catch (err) {
+          JD.toast(err.message || "Could not add stock details.", "error");
+        } finally {
+          psAddBtn.disabled = false;
+        }
+      });
+    }
+
+    const psMatchBtn = document.getElementById("psMatchSubmitBtn");
+    if (psMatchBtn) {
+      psMatchBtn.addEventListener("click", async () => {
+        const pendingId = document.getElementById("psMatchId").value;
+        const stockId = document.getElementById("psMatchSelect").value;
+        if (!stockId) {
+          JD.toast("Please select a stock tag to match.", "warning");
+          return;
+        }
+        psMatchBtn.disabled = true;
+        try {
+          const res = await JD.postJSON(`/api/billing/pending-stock/${pendingId}/match`, {
+            inventory_item_id: stockId,
+          });
+          JD.closeModal("pendingMatchModal");
+          removePendingRow(pendingId);
+          JD.toast(`Matched and deducted stock tag ${res.tag_number}.`, "success", 3000);
+        } catch (err) {
+          JD.toast(err.message || "Could not match stock item.", "error");
+        } finally {
+          psMatchBtn.disabled = false;
+        }
+      });
+    }
 
     // Billing-specific keyboard shortcuts
     document.addEventListener("keydown", (e) => {

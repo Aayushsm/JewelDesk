@@ -141,8 +141,15 @@ def calculate_line_item(raw: dict[str, Any]) -> dict[str, Any]:
     else:
         inventory_item_id = int(inventory_item_id)
 
+    stock_mode = str(raw.get("stock_mode") or "").strip().lower()
+    if inventory_item_id:
+        stock_mode = "linked"
+    elif stock_mode not in ("add_later", "none"):
+        stock_mode = "none"
+
     return {
         "inventory_item_id": inventory_item_id,
+        "stock_mode": stock_mode,
         "product_name": product_name,
         "product_code": product_code,
         "category": category,

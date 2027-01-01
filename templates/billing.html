@@ -67,9 +67,12 @@
         </div>
 
         <input type="hidden" id="customerId" value="">
-        <div class="form-grid-3">
+        <div class="form-grid-3" style="align-items: end;">
           <div class="field">
-            <label for="customerName">Customer Name * <span id="linkedCustBadge" class="badge badge-gold" style="display:none; margin-left:6px; font-size:10px;">Linked</span></label>
+            <label for="customerName" style="display:flex; align-items:center; gap:6px; min-height:18px; line-height:1.2;">
+              <span>Customer Name *</span>
+              <span id="linkedCustBadge" class="badge badge-gold" style="display:none; font-size:10px; padding:1px 6px; line-height:1.2;">Linked</span>
+            </label>
             <input id="customerName" placeholder="Full name">
           </div>
           <div class="field">
@@ -94,7 +97,10 @@
             <input type="checkbox" id="saveNewCustomer">
             <span>Save as new customer record when billing</span>
           </label>
-          <button type="button" class="btn btn-outline btn-sm" id="clearCustomerBtn">Clear Customer</button>
+          <div class="btn-group">
+            <button type="button" class="btn btn-gold btn-sm" id="updateCustomerBtn" style="display:none;">Update details</button>
+            <button type="button" class="btn btn-outline btn-sm" id="clearCustomerBtn">Clear Customer</button>
+          </div>
         </div>
       </div>
     </section>
@@ -220,9 +226,17 @@
             <label for="itemDesc">Description / Notes</label>
             <input id="itemDesc" placeholder="Optional design or hallmark note">
           </div>
-          <div class="field span-2">
+          <div class="field">
             <label for="itemHuid">HUID (Optional)</label>
             <input id="itemHuid" placeholder="6-digit BIS HUID">
+          </div>
+          <div class="field">
+            <label for="itemStockMode">Stock Option</label>
+            <select id="itemStockMode">
+              <option value="add_later">Add to stock later</option>
+              <option value="none">No stock effect</option>
+            </select>
+            <span id="itemLinkedStockHint" class="badge badge-available" style="display:none; margin-top:4px; font-size:10.5px;"></span>
           </div>
         </div>
 
@@ -247,7 +261,7 @@
     <!-- C. Added Items Table -->
     <section class="card">
       <div class="card-header">
-        <h2 class="card-title">Added Jewellery Items (<span id="itemsCount">0</span>)</h2>
+        <h2 class="card-title"><span>Added Jewellery Items (<span id="itemsCount">0</span>)</span></h2>
       </div>
       <div class="table-wrap" id="itemsTableWrap">
         <div class="empty-state" id="itemsEmptyState">
@@ -363,6 +377,33 @@
         <input id="billNotes" placeholder="Visible on printed invoice if entered">
       </div>
     </section>
+
+    {% if pending_stock %}
+    <section class="card" id="pendingStockCard" style="border:1px solid #E5C878; background:#FFF8E6;">
+      <div class="card-header" style="background:transparent; border-bottom:1px solid #EEDCA4;">
+        <h2 class="card-title" style="color:#6A4B00;">
+          <span>Sold but not yet in stock records (<span id="pendingStockCount">{{ pending_stock | length }}</span>)</span>
+        </h2>
+        <span class="muted" style="font-size:12px;">Reconcile these sold items into inventory</span>
+      </div>
+      <div class="card-pad" id="pendingStockList" style="padding:8px 20px;">
+        {% for ps in pending_stock %}
+        <div class="pending-stock-row" id="psRow-{{ ps.id }}" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 0; {% if not loop.last %}border-bottom:1px solid rgba(198,161,91,0.28);{% endif %}">
+          <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap; font-size:13.5px;">
+            <strong style="color:#12372A;">{{ ps.invoice_number }}</strong>
+            <span>{{ ps.product_name }} {{ ps.purity }}</span>
+            <span class="mono">{{ ps.net_weight_mg | wt }} g</span>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;" onclick='openPendingAddModal({{ ps | tojson }})'>Add details to stock</button>
+            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;" onclick='openPendingMatchModal({{ ps | tojson }})'>Match a stock code</button>
+            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;" onclick="dismissPendingStock({{ ps.id }})">No stock effect</button>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
   </div>
 
   <!-- RIGHT SECTION: Sticky Live Bill Summary -->
@@ -469,6 +510,71 @@
       </div>
     </div>
   </aside>
+</div>
+
+<!-- Add Pending Sold Item Details to Stock Modal -->
+<div class="modal-backdrop" id="pendingAddModal">
+  <div class="modal modal-lg">
+    <div class="modal-head">
+      <h3>Add Sold Item Details to Stock</h3>
+      <button type="button" class="toast-close" onclick="JewelDesk.closeModal('pendingAddModal')" style="font-size:20px;">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="psAddId">
+      <div class="banner banner-info mb-12" style="margin-bottom:12px;">
+        Invoice: <strong id="psAddInvNo"></strong> &middot; This will create a stock entry marked <strong>Sold</strong> and link it to the invoice.
+      </div>
+      <div class="form-grid-3" style="align-items:end;">
+        <div class="field"><label for="psAddTag">Tag Number (Auto if blank)</label><input id="psAddTag" placeholder="Auto e.g. PD0001"></div>
+        <div class="field span-2"><label for="psAddName">Product Name *</label><input id="psAddName" required></div>
+        <div class="field"><label>Category</label><select id="psAddCat">{% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Metal Type</label><select id="psAddMetal"><option value="Gold">Gold</option><option value="Silver">Silver</option><option value="Other">Other</option></select></div>
+        <div class="field"><label>Purity</label><input id="psAddPurity"></div>
+        <div class="field"><label>Gross Weight (g)</label><input type="number" step="0.001" min="0" id="psAddGross"></div>
+        <div class="field"><label>Stone Weight (g)</label><input type="number" step="0.001" min="0" id="psAddStone"></div>
+        <div class="field"><label>Purchase Cost (₹)</label><input type="number" step="0.01" min="0" id="psAddCost" value="0"></div>
+        <div class="field"><label>HSN Code</label><input id="psAddHsn"></div>
+        <div class="field"><label>HUID (Optional)</label><input id="psAddHuid"></div>
+        <div class="field"><label>Supplier (Optional)</label><input id="psAddSupplier"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" onclick="JewelDesk.closeModal('pendingAddModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="psAddSubmitBtn">Save to Stock (Sold)</button>
+    </div>
+  </div>
+</div>
+
+<!-- Match Pending Sold Item to Existing Stock Code Modal -->
+<div class="modal-backdrop" id="pendingMatchModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Match a Stock Code</h3>
+      <button type="button" class="toast-close" onclick="JewelDesk.closeModal('pendingMatchModal')" style="font-size:20px;">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="psMatchId">
+      <div class="muted mb-12" style="font-size:13px;">
+        Sold item: <strong id="psMatchSummary"></strong>
+      </div>
+      <div class="field">
+        <label>Choose Available Stock Item *</label>
+        <select id="psMatchSelect">
+          <option value="">— Select stock tag —</option>
+          {% for st in available_stock %}
+            <option value="{{ st.id }}">{{ st.tag_number }} — {{ st.product_name }} ({{ st.metal_type }} {{ st.purity }}, Net {{ st.net_weight_mg | wt }}g)</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if not available_stock %}
+      <p class="field-hint mt-12">No available stock items found. Use "Add details to stock" instead.</p>
+      {% endif %}
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" onclick="JewelDesk.closeModal('pendingMatchModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="psMatchSubmitBtn">Match &amp; Deduct Stock</button>
+    </div>
+  </div>
 </div>
 {% endblock %}
 

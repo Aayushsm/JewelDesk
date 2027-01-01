@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% block title %}Tags{% endblock %}
+{% block page_title %}Tags &amp; Label Printing{% endblock %}
+
+{% block head %}
+<style>
+  .tags-preview-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 16px;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .tag-sheet {
+    position: relative;
+    box-sizing: border-box;
+    border: 1px dashed #B9C2BD;
+    background: #fff;
+    display: flex;
+    align-items: stretch;
+    overflow: hidden;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    width: {{ width_mm }}mm;
+    height: {{ height_mm }}mm;
+  }
+  .tag-panel {
+    box-sizing: border-box;
+    width: {{ panel_mm }}mm;
+    height: 100%;
+    padding: 0.7mm 1.1mm;
+    display: flex;
+    align-items: center;
+    gap: 1.3mm;
+    overflow: hidden;
+  }
+  .tag-code-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    height: 100%;
+  }
+  .tag-code-box.barcode {
+    width: {{ [panel_mm * 0.40, 15.5] | min | round(1) }}mm;
+  }
+  .tag-code-box.qr {
+    width: {{ [height_mm - 1.6, 16] | min | round(1) }}mm;
+  }
+  .label-barcode-svg {
+    width: 100%;
+    height: {{ [height_mm - 3.8, 12] | min | round(1) }}mm;
+    display: block;
+  }
+  .label-qr-svg {
+    width: {{ [height_mm - 1.8, 16] | min | round(1) }}mm;
+    height: {{ [height_mm - 1.8, 16] | min | round(1) }}mm;
+    display: block;
+  }
+  .tag-code-caption {
+    font-size: 4.5pt;
+    font-weight: 700;
+    line-height: 1.05;
+    color: #000;
+    letter-spacing: 0.15px;
+    margin-top: 0.25mm;
+    white-space: nowrap;
+  }
+  .tag-info {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    flex: 1;
+    min-width: 0;
+    font-size: {{ '4.6pt' if height_mm <= 13 else '5.6pt' }};
+    line-height: 1.18;
+    color: #000;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  }
+  .tag-info-title {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tag-info-line {
+    white-space: nowrap;
+  }
+  .tag-info-price {
+    font-weight: 700;
+    margin-top: 0.15mm;
+    white-space: nowrap;
+  }
+
+  {% if is_sheet %}
+  @media print {
+    @page {
+      size: A4 portrait;
+      margin: 8mm;
+    }
+    .tags-preview-grid {
+      display: grid !important;
+      grid-template-columns: repeat(3, {{ width_mm }}mm) !important;
+      gap: 3mm !important;
+      padding: 0 !important;
+      border: none !important;
+    }
+  }
+  {% else %}
+  @media print {
+    @page {
+      size: {{ width_mm }}mm {{ height_mm }}mm;
+      margin: 0;
+    }
+    .tags-preview-grid {
+      display: block !important;
+      padding: 0 !important;
+      border: none !important;
+    }
+    .tag-sheet {
+      border: none !important;
+      page-break-after: always;
+      break-after: page;
+    }
+    .tag-sheet:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+  }
+  {% endif %}
+
+  @media print {
+    body, html, .app-shell, .main-area, .content {
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #fff !important;
+      display: block !important;
+      min-height: 0 !important;
+    }
+    .sidebar, .topbar, .toast-container, .no-print {
+      display: none !important;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card card-pad mb-20 no-print">
+  <form method="get" action="{{ url_for('tags.index') }}" id="tagsForm">
+    <input type="hidden" name="ids" id="tagIdsInput" value="{{ selected_ids | join(',') }}">
+    <div class="form-grid-4" style="grid-template-columns: 1.5fr 1.2fr 0.8fr 0.8fr 1fr; align-items: end;">
+      <div class="field">
+        <label for="labelStock">Label stock</label>
+        <select name="stock" id="labelStock" onchange="applyPreset(this.value)">
+          {% for key, p in presets.items() %}
+            <option value="{{ key }}" {% if preset_key == key %}selected{% endif %}>{{ p.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="codeType">Code type</label>
+        <select name="code_type" id="codeType" onchange="this.form.submit()">
+          <option value="barcode" {% if code_type == 'barcode' %}selected{% endif %}>Barcode (Code 128)</option>
+          <option value="qr" {% if code_type == 'qr' %}selected{% endif %}>QR Code</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="widthMm">Label width (mm)</label>
+        <input type="number" step="0.5" min="15" max="210" name="width_mm" id="widthMm" value="{{ width_mm }}" onchange="this.form.submit()">
+      </div>
+      <div class="field">
+        <label for="heightMm">Label height (mm)</label>
+        <input type="number" step="0.5" min="8" max="150" name="height_mm" id="heightMm" value="{{ height_mm }}" onchange="this.form.submit()">
+      </div>
+      <div class="field">
+        <label for="panelMm">Width of printed panel (mm)</label>
+        <input type="number" step="0.5" min="10" max="210" name="panel_mm" id="panelMm" value="{{ panel_mm }}" onchange="this.form.submit()">
+      </div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <label class="check-row" style="font-size:13px;">
+        <input type="checkbox" name="show_price" value="1" {% if show_price %}checked{% endif %} onchange="this.form.submit()">
+        <span>Print today's price on tag</span>
+      </label>
+    </div>
+
+    <div class="btn-group mt-16" style="flex-wrap:wrap;">
+      <button type="button" class="btn btn-gold" onclick="window.print()" {% if not tags_data %}disabled{% endif %}>
+        <svg class="icon icon-sm"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-print"/></svg>
+        <span>Print {{ tags_data | length }} tag(s)</span>
+      </button>
+      <button type="button" class="btn btn-outline" onclick="JewelDesk.openModal('pickStockModal')">Choose items in Stock</button>
+      <a href="{{ url_for('tags.index', stock=preset_key, code_type=code_type, width_mm=width_mm, height_mm=height_mm, panel_mm=panel_mm) }}" class="btn btn-outline">Clear selection</a>
+    </div>
+
+    <p class="field-hint mt-12" style="margin-bottom:0;">
+      In the print window set scale to 100% and margins to None, and turn headers and footers off. Print one test tag and scan it before printing many.
+    </p>
+  </form>
+</div>
+
+{% if tags_data %}
+<div class="tags-preview-grid" id="tagsPreviewGrid">
+  {% for entry in tags_data %}
+  {% set it = entry.item %}
+  <div class="tag-sheet">
+    <div class="tag-panel">
+      <div class="tag-code-box {{ code_type }}">
+        {{ entry.code_svg | safe }}
+        {% if code_type == 'barcode' %}
+          <span class="tag-code-caption">{{ it.tag_number }}</span>
+        {% endif %}
+      </div>
+      <div class="tag-info">
+        <div class="tag-info-title">{{ it.tag_number }} {{ it.purity }}</div>
+        <div class="tag-info-line">G {{ it.gross_weight_mg | wt }} N {{ it.net_weight_mg | wt }}</div>
+        {% if it.huid %}
+          <div class="tag-info-line">{{ it.huid }}</div>
+        {% endif %}
+        {% if show_price and entry.est_price_paise > 0 %}
+          <div class="tag-info-price">{{ (entry.est_price_paise | inr).replace('.00', '') }}</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty-state no-print">
+  <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-tag"/></svg>
+  <h4>No Items Selected for Printing</h4>
+  <p>Select items from Inventory using checkboxes or click "Choose items in Stock" above to generate QR / Barcode labels.</p>
+  <div class="btn-group">
+    <button type="button" class="btn btn-primary" onclick="JewelDesk.openModal('pickStockModal')">Choose items in Stock</button>
+    <a href="{{ url_for('inventory.index') }}" class="btn btn-outline">Go to Inventory</a>
+  </div>
+</div>
+{% endif %}
+
+<!-- Choose Items from Stock Modal -->
+<div class="modal-backdrop no-print" id="pickStockModal">
+  <div class="modal modal-lg">
+    <div class="modal-head">
+      <h3>Choose Items in Stock</h3>
+      <button type="button" class="toast-close" onclick="JewelDesk.closeModal('pickStockModal')" style="font-size:20px;">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="field mb-12">
+        <input id="pickStockFilter" placeholder="Filter by tag code, product name, or HUID..." oninput="filterPickerRows(this.value)">
+      </div>
+      {% if all_stock %}
+      <div class="table-wrap" style="max-height:360px; overflow-y:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:42px; text-align:center;"><input type="checkbox" id="pickerSelectAll" onchange="togglePickerAll(this.checked)" style="width:15px; height:15px; margin:0; vertical-align:middle; accent-color:var(--emerald);"></th>
+              <th>Code</th>
+              <th>Item</th>
+              <th>Purity</th>
+              <th class="num">Gross / Net (g)</th>
+              <th class="num">Est. Price</th>
+            </tr>
+          </thead>
+          <tbody id="pickerTbody">
+            {% for st in all_stock %}
+            <tr data-search="{{ (st.tag_number ~ ' ' ~ st.product_name ~ ' ' ~ st.huid ~ ' ' ~ st.category) | lower }}">
+              <td style="text-align:center;"><input type="checkbox" class="picker-check" value="{{ st.id }}" {% if st.id in selected_ids %}checked{% endif %} style="width:15px; height:15px; margin:0; vertical-align:middle; accent-color:var(--emerald);"></td>
+              <td class="fw-700">{{ st.tag_number }}</td>
+              <td>{{ st.product_name }}{% if st.huid %}<div class="muted" style="font-size:11px;">HUID {{ st.huid }}</div>{% endif %}</td>
+              <td>{{ st.metal_type }} {{ st.purity }}</td>
+              <td class="num">{{ st.gross_weight_mg | wt }} / {{ st.net_weight_mg | wt }}</td>
+              <td class="num">{% if st.est_price_paise > 0 %}{{ st.est_price_paise | inr }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="muted">No available stock items found. Add items in Inventory first.</p>
+      {% endif %}
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" onclick="JewelDesk.closeModal('pickStockModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" onclick="applyPickedItems()">Load Selected Tags</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const PRESET_MAP = {{ presets | tojson }};
+  function applyPreset(key) {
+    const p = PRESET_MAP[key];
+    if (p && key !== "custom") {
+      document.getElementById("widthMm").value = p.width_mm;
+      document.getElementById("heightMm").value = p.height_mm;
+      document.getElementById("panelMm").value = p.panel_mm;
+    }
+    document.getElementById("tagsForm").submit();
+  }
+  function filterPickerRows(q) {
+    const needle = (q || "").trim().toLowerCase();
+    document.querySelectorAll("#pickerTbody tr").forEach((tr) => {
+      tr.style.display = !needle || tr.dataset.search.includes(needle) ? "" : "none";
+    });
+  }
+  function togglePickerAll(checked) {
+    document.querySelectorAll("#pickerTbody tr").forEach((tr) => {
+      if (tr.style.display !== "none") {
+        const cb = tr.querySelector(".picker-check");
+        if (cb) cb.checked = checked;
+      }
+    });
+  }
+  function applyPickedItems() {
+    const ids = Array.from(document.querySelectorAll(".picker-check:checked")).map((cb) => cb.value);
+    document.getElementById("tagIdsInput").value = ids.join(",");
+    document.getElementById("tagsForm").submit();
+  }
+</script>
+{% endblock %}

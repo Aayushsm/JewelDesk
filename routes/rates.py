@@ -9,7 +9,7 @@ from flask import Blueprint, flash, jsonify, redirect, render_template, request,
 from database import get_conn, get_setting, log_audit, set_setting, today_iso
 from services.formatting import percent_to_bps
 from services.rate_service import get_all_purities, get_latest_rates, is_rate_outdated, save_rate
-from services.security import login_required
+from services.security import admin_required, login_required
 
 rates_bp = Blueprint("rates", __name__)
 
@@ -51,7 +51,7 @@ def index():
 
 
 @rates_bp.route("/rates/save", methods=["POST"])
-@login_required
+@admin_required
 def save():
     metal_type = request.form.get("metal_type", "Gold").strip()
     purity = request.form.get("purity", "").strip()
@@ -84,7 +84,7 @@ def save():
 
 
 @rates_bp.route("/rates/quick-batch", methods=["POST"])
-@login_required
+@admin_required
 def quick_batch():
     eff_date = request.form.get("effective_date", today_iso()).strip()
     notes = request.form.get("notes", "Daily rate update").strip()
@@ -122,7 +122,7 @@ def quick_batch():
 
 
 @rates_bp.route("/rates/custom-purity", methods=["POST"])
-@login_required
+@admin_required
 def add_custom_purity():
     metal_type = request.form.get("metal_type", "Gold").strip()
     purity = request.form.get("purity_name", "").strip()

@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'owner',
+    is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -251,6 +252,7 @@ CREATE TABLE IF NOT EXISTS invoice_items (
     other_charge_paise INTEGER NOT NULL DEFAULT 0,
     item_discount_paise INTEGER NOT NULL DEFAULT 0,
     line_total_paise INTEGER NOT NULL DEFAULT 0,
+    stock_mode TEXT NOT NULL DEFAULT 'none',
     FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
     FOREIGN KEY (inventory_item_id) REFERENCES inventory_items(id) ON DELETE SET NULL
 );
@@ -322,6 +324,39 @@ CREATE TABLE IF NOT EXISTS backup_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS pending_stock_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id INTEGER NOT NULL,
+    invoice_item_id INTEGER,
+    invoice_number TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    product_code TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'Other',
+    metal_type TEXT NOT NULL,
+    purity TEXT NOT NULL,
+    hsn_code TEXT NOT NULL DEFAULT '7113',
+    huid TEXT NOT NULL DEFAULT '',
+    quantity INTEGER NOT NULL DEFAULT 1,
+    gross_weight_mg INTEGER NOT NULL DEFAULT 0,
+    stone_weight_mg INTEGER NOT NULL DEFAULT 0,
+    other_deduction_mg INTEGER NOT NULL DEFAULT 0,
+    net_weight_mg INTEGER NOT NULL DEFAULT 0,
+    making_charge_type TEXT NOT NULL DEFAULT 'per_gram',
+    making_charge_input INTEGER NOT NULL DEFAULT 0,
+    wastage_bps INTEGER NOT NULL DEFAULT 0,
+    stone_charge_paise INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'added', 'matched', 'dismissed')),
+    resolved_inventory_item_id INTEGER,
+    resolution_note TEXT NOT NULL DEFAULT '',
+    resolved_at TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
+    FOREIGN KEY (invoice_item_id) REFERENCES invoice_items(id) ON DELETE SET NULL,
+    FOREIGN KEY (resolved_inventory_item_id) REFERENCES inventory_items(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pending_stock_status ON pending_stock_items (status, id DESC);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     action TEXT NOT NULL,
@@ -370,12 +405,24 @@ def get_conn(db_path: Path | str | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Safely add new columns to existing databases without data loss."""
+    user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+    if "is_active" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+
+    item_cols = {r["name"] for r in conn.execute("PRAGMA table_info(invoice_items)").fetchall()}
+    if "stock_mode" not in item_cols:
+        conn.execute("ALTER TABLE invoice_items ADD COLUMN stock_mode TEXT NOT NULL DEFAULT 'none'")
+
+
 def init_db(db_path: Path | str | None = None) -> None:
     """Create tables and populate default settings on first launch."""
     ensure_directories()
     now = now_iso()
     with get_conn(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        _migrate_schema(conn)
         conn.execute(
             "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),

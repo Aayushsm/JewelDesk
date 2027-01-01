@@ -25,10 +25,12 @@
 
       <nav class="sidebar-nav" aria-label="Main navigation">
         {% set ep = request.endpoint or '' %}
+        {% if is_admin %}
         <a href="{{ url_for('dashboard.index') }}" class="nav-item {% if ep.startswith('dashboard.') %}active{% endif %}">
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-dashboard"/></svg>
           <span>Dashboard</span>
         </a>
+        {% endif %}
         <a href="{{ url_for('billing.index') }}" class="nav-item nav-highlight {% if ep.startswith('billing.') %}active{% endif %}">
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-bill"/></svg>
           <span>New Bill</span>
@@ -45,6 +47,10 @@
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-inventory"/></svg>
           <span>Inventory</span>
         </a>
+        <a href="{{ url_for('tags.index') }}" class="nav-item {% if ep.startswith('tags.') %}active{% endif %}">
+          <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-tag"/></svg>
+          <span>Tags</span>
+        </a>
         <a href="{{ url_for('rates.index') }}" class="nav-item {% if ep.startswith('rates.') %}active{% endif %}">
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-rates"/></svg>
           <span>Metal Rates</span>
@@ -53,6 +59,7 @@
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-payments"/></svg>
           <span>Payments</span>
         </a>
+        {% if is_admin %}
         <a href="{{ url_for('reports.index') }}" class="nav-item {% if ep.startswith('reports.') %}active{% endif %}">
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-reports"/></svg>
           <span>Reports</span>
@@ -65,12 +72,13 @@
           <svg class="icon"><use href="{{ url_for('static', filename='icons/sprite.svg') }}#i-settings"/></svg>
           <span>Settings</span>
         </a>
+        {% endif %}
       </nav>
 
       <div class="sidebar-footer">
         <div class="sidebar-user">
           <span>{{ current_user_name or 'Owner' }}</span>
-          <span class="offline-pill">Offline</span>
+          <span class="offline-pill">{{ 'Admin' if is_admin else 'Staff' }}</span>
         </div>
         <form method="post" action="{{ url_for('auth.logout') }}">
           <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">

@@ -128,7 +128,7 @@
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-outline btn-sm" title="Duplicate as new draft">Duplicate</button>
               </form>
-              {% if inv.status == 'finalized' %}
+              {% if inv.status == 'finalized' and is_admin %}
                 <button type="button" class="btn btn-danger-outline btn-sm" onclick="openCancelModal({{ inv.id }}, '{{ inv.invoice_number }}')">Cancel</button>
               {% endif %}
             {% endif %}

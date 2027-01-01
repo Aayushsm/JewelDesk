@@ -8,8 +8,10 @@ import secrets
 from flask import Blueprint, jsonify, render_template, request
 
 from config import PAYMENT_METHODS
-from database import get_all_categories, get_conn, get_settings, today_iso
+from database import get_all_categories, get_conn, get_settings, log_audit, now_iso, today_iso
 from services.calculations import calculate_invoice
+from services.formatting import grams_to_mg, percent_to_bps, rupees_to_paise
+from services.inventory_service import adjust_stock_for_sale, generate_tag_number
 from services.invoice_service import generate_invoice_number, get_invoice_full, save_invoice
 from services.rate_service import get_all_purities, get_latest_rates_map, is_rate_outdated
 from services.security import login_required
@@ -55,6 +57,30 @@ def index():
             ).fetchall()
         ]
 
+        pending_stock = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT * FROM pending_stock_items
+                WHERE status = 'pending'
+                ORDER BY id DESC LIMIT 100
+                """
+            ).fetchall()
+        ]
+
+        available_stock = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, tag_number, product_name, category, metal_type, purity,
+                       gross_weight_mg, net_weight_mg, available_quantity, huid
+                FROM inventory_items
+                WHERE status = 'available' AND available_quantity > 0
+                ORDER BY tag_number ASC LIMIT 300
+                """
+            ).fetchall()
+        ]
+
     billing_config = {
         "today": today_iso(),
         "next_invoice_number": next_inv_no,
@@ -88,6 +114,8 @@ def index():
         outdated_msg=outdated_msg,
         last_rate_at=last_rate_at,
         drafts=drafts,
+        pending_stock=pending_stock,
+        available_stock=available_stock,
         categories=categories,
         purities=purities,
         payment_methods=PAYMENT_METHODS,
@@ -150,4 +178,166 @@ def delete_draft(draft_id: int):
         if not inv or inv["status"] != "draft":
             return jsonify({"ok": False, "error": "Only draft invoices can be discarded."}), 400
         conn.execute("DELETE FROM invoices WHERE id = ? AND status = 'draft'", (draft_id,))
+    return jsonify({"ok": True})
+
+
+@billing_bp.route("/api/billing/pending-stock/<int:pending_id>/add", methods=["POST"])
+@login_required
+def pending_stock_add(pending_id: int):
+    """Create a sold inventory item from a 'sold but not yet in stock' record and resolve it."""
+    import sqlite3
+
+    data = request.get_json(silent=True) or {}
+    tag_number = str(data.get("tag_number") or "").strip().upper()
+
+    try:
+        with get_conn() as conn:
+            rec = conn.execute("SELECT * FROM pending_stock_items WHERE id = ?", (pending_id,)).fetchone()
+            if not rec or rec["status"] != "pending":
+                return jsonify({"ok": False, "error": "Pending stock record not found or already resolved."}), 404
+
+            product_name = str(data.get("product_name") or rec["product_name"]).strip()
+            category = str(data.get("category") or rec["category"]).strip() or "Other"
+            if not tag_number:
+                tag_number = generate_tag_number(conn, category=category, product_name=product_name)
+            metal_type = str(data.get("metal_type") or rec["metal_type"]).strip() or "Gold"
+            purity = str(data.get("purity") or rec["purity"]).strip() or "22K"
+            gross_mg = grams_to_mg(data.get("gross_weight")) if data.get("gross_weight") not in (None, "") else int(rec["gross_weight_mg"])
+            stone_mg = grams_to_mg(data.get("stone_weight")) if data.get("stone_weight") not in (None, "") else int(rec["stone_weight_mg"])
+            other_mg = int(rec["other_deduction_mg"])
+            net_mg = gross_mg - stone_mg - other_mg
+            if net_mg < 0:
+                return jsonify({"ok": False, "error": "Net weight cannot be negative."}), 400
+
+            qty = max(1, int(rec["quantity"] or 1))
+            hsn_code = str(data.get("hsn_code") or rec["hsn_code"] or "7113").strip()
+            huid = str(data.get("huid") or rec["huid"] or "").strip().upper()
+            supplier_name = str(data.get("supplier_name") or "").strip()
+            purchase_cost_paise = rupees_to_paise(data.get("purchase_cost", 0))
+            notes = str(data.get("notes") or f"Added from {rec['invoice_number']} (sold before stock entry)").strip()
+            now = now_iso()
+
+            cur = conn.execute(
+                """
+                INSERT INTO inventory_items (
+                    tag_number, product_name, category, metal_type, purity,
+                    gross_weight_mg, stone_weight_mg, other_deduction_mg, net_weight_mg,
+                    quantity, available_quantity, purchase_cost_paise,
+                    default_making_type, default_making_value_paise,
+                    default_wastage_bps, default_stone_charge_paise,
+                    hsn_code, huid, supplier_name, status, notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'sold', ?, ?, ?)
+                """,
+                (
+                    tag_number, product_name, category, metal_type, purity,
+                    gross_mg, stone_mg, other_mg, net_mg, qty, purchase_cost_paise,
+                    rec["making_charge_type"], int(rec["making_charge_input"] or 0),
+                    int(rec["wastage_bps"] or 0), int(rec["stone_charge_paise"] or 0),
+                    hsn_code, huid, supplier_name, notes, now, now,
+                ),
+            )
+            inv_item_id = cur.lastrowid
+
+            conn.execute(
+                """
+                INSERT INTO stock_movements (inventory_item_id, movement_type, quantity_change, weight_change_mg, invoice_id, reason, created_at)
+                VALUES (?, 'in', ?, ?, ?, ?, ?)
+                """,
+                (inv_item_id, qty, net_mg, rec["invoice_id"], f"Added retroactively for {rec['invoice_number']}", now),
+            )
+            conn.execute(
+                """
+                INSERT INTO stock_movements (inventory_item_id, movement_type, quantity_change, weight_change_mg, invoice_id, reason, created_at)
+                VALUES (?, 'sale', ?, ?, ?, ?, ?)
+                """,
+                (inv_item_id, -qty, -net_mg, rec["invoice_id"], f"Sold on invoice {rec['invoice_number']}", now),
+            )
+            if rec["invoice_item_id"]:
+                conn.execute(
+                    "UPDATE invoice_items SET inventory_item_id = ?, stock_mode = 'linked', product_code = CASE WHEN product_code = '' THEN ? ELSE product_code END WHERE id = ?",
+                    (inv_item_id, tag_number, rec["invoice_item_id"]),
+                )
+            conn.execute(
+                """
+                UPDATE pending_stock_items
+                SET status = 'added', resolved_inventory_item_id = ?, resolution_note = ?, resolved_at = ?
+                WHERE id = ?
+                """,
+                (inv_item_id, f"Added as tag {tag_number}", now, pending_id),
+            )
+            log_audit(conn, "resolve_pending_stock_add", "pending_stock", pending_id, f"Added tag {tag_number} for {rec['invoice_number']}")
+        return jsonify({"ok": True, "tag_number": tag_number, "inventory_item_id": inv_item_id})
+    except sqlite3.IntegrityError:
+        return jsonify({"ok": False, "error": f"Tag number '{tag_number}' already exists. Use a unique tag number."}), 400
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@billing_bp.route("/api/billing/pending-stock/<int:pending_id>/match", methods=["POST"])
+@login_required
+def pending_stock_match(pending_id: int):
+    """Match a pending sold record to an existing available inventory item and deduct stock."""
+    data = request.get_json(silent=True) or {}
+    inventory_item_id = data.get("inventory_item_id")
+    if not inventory_item_id:
+        return jsonify({"ok": False, "error": "Please select a stock item to match."}), 400
+    try:
+        inv_item_id = int(inventory_item_id)
+        with get_conn() as conn:
+            rec = conn.execute("SELECT * FROM pending_stock_items WHERE id = ?", (pending_id,)).fetchone()
+            if not rec or rec["status"] != "pending":
+                return jsonify({"ok": False, "error": "Pending stock record not found or already resolved."}), 404
+            stock_row = conn.execute("SELECT id, tag_number FROM inventory_items WHERE id = ?", (inv_item_id,)).fetchone()
+            if not stock_row:
+                return jsonify({"ok": False, "error": "Selected inventory item not found."}), 404
+
+            adjust_stock_for_sale(
+                conn,
+                inv_item_id,
+                int(rec["quantity"] or 1),
+                int(rec["net_weight_mg"] or 0),
+                int(rec["invoice_id"]),
+                rec["invoice_number"],
+            )
+            if rec["invoice_item_id"]:
+                conn.execute(
+                    "UPDATE invoice_items SET inventory_item_id = ?, stock_mode = 'linked', product_code = ? WHERE id = ?",
+                    (inv_item_id, stock_row["tag_number"], rec["invoice_item_id"]),
+                )
+            conn.execute(
+                """
+                UPDATE pending_stock_items
+                SET status = 'matched', resolved_inventory_item_id = ?, resolution_note = ?, resolved_at = ?
+                WHERE id = ?
+                """,
+                (inv_item_id, f"Matched to tag {stock_row['tag_number']}", now_iso(), pending_id),
+            )
+            log_audit(conn, "resolve_pending_stock_match", "pending_stock", pending_id, f"Matched {stock_row['tag_number']} to {rec['invoice_number']}")
+        return jsonify({"ok": True, "tag_number": stock_row["tag_number"]})
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@billing_bp.route("/api/billing/pending-stock/<int:pending_id>/dismiss", methods=["POST"])
+@login_required
+def pending_stock_dismiss(pending_id: int):
+    """Mark a pending sold record as having no stock effect."""
+    with get_conn() as conn:
+        rec = conn.execute("SELECT * FROM pending_stock_items WHERE id = ?", (pending_id,)).fetchone()
+        if not rec or rec["status"] != "pending":
+            return jsonify({"ok": False, "error": "Pending stock record not found or already resolved."}), 404
+        conn.execute(
+            """
+            UPDATE pending_stock_items
+            SET status = 'dismissed', resolution_note = 'No stock effect', resolved_at = ?
+            WHERE id = ?
+            """,
+            (now_iso(), pending_id),
+        )
+        if rec["invoice_item_id"]:
+            conn.execute(
+                "UPDATE invoice_items SET stock_mode = 'none' WHERE id = ?",
+                (rec["invoice_item_id"],),
+            )
+        log_audit(conn, "resolve_pending_stock_dismiss", "pending_stock", pending_id, f"No stock effect for {rec['invoice_number']}")
     return jsonify({"ok": True})

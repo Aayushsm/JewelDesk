@@ -56,13 +56,64 @@ def is_api_request() -> bool:
     )
 
 
+def is_admin_role(role: str | None) -> bool:
+    return (role or "").lower() in ("owner", "admin")
+
+
+def current_user_role() -> str:
+    return (session.get("role") or "staff").lower()
+
+
+def is_admin() -> bool:
+    return is_admin_role(session.get("role"))
+
+
+def _sync_session_user():
+    """Verify the logged-in user still exists and is active, refreshing role."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    from database import get_conn
+
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT id, username, display_name, role, is_active FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    if not row or not row["is_active"]:
+        session.clear()
+        return None
+    session["role"] = row["role"]
+    session["display_name"] = row["display_name"]
+    session["username"] = row["username"]
+    return dict(row)
+
+
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not session.get("user_id"):
+        if not session.get("user_id") or not _sync_session_user():
             if is_api_request():
                 return jsonify({"error": "Authentication required", "login_required": True}), 401
             return redirect(url_for("auth.login", next=request.path))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        user = _sync_session_user() if session.get("user_id") else None
+        if not user:
+            if is_api_request():
+                return jsonify({"error": "Authentication required", "login_required": True}), 401
+            return redirect(url_for("auth.login", next=request.path))
+        if not is_admin_role(user["role"]):
+            if is_api_request():
+                return jsonify({"error": "Admin access is required for this action."}), 403
+            flash("Admin access is required to open that section.", "warning")
+            return redirect(url_for("billing.index"))
         return view(*args, **kwargs)
 
     return wrapped

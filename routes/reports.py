@@ -21,7 +21,7 @@ from services.report_service import (
     get_sales_invoices,
     get_sales_summary,
 )
-from services.security import login_required
+from services.security import admin_required
 
 reports_bp = Blueprint("reports", __name__)
 
@@ -88,7 +88,7 @@ def _build_report(conn, report_type: str, start: str, end: str) -> dict:
 
 
 @reports_bp.route("/reports", methods=["GET"])
-@login_required
+@admin_required
 def index():
     report_type = request.args.get("type", "monthly").strip()
     start = request.args.get("start", "").strip()
@@ -99,7 +99,7 @@ def index():
 
 
 @reports_bp.route("/reports/print", methods=["GET"])
-@login_required
+@admin_required
 def print_report():
     report_type = request.args.get("type", "monthly").strip()
     start = request.args.get("start", "").strip()
@@ -111,7 +111,7 @@ def print_report():
 
 
 @reports_bp.route("/reports/export", methods=["GET"])
-@login_required
+@admin_required
 def export_csv():
     report_type = request.args.get("type", "monthly").strip()
     start = request.args.get("start", "").strip()

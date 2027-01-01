@@ -11,32 +11,39 @@ from flask import Blueprint, flash, redirect, render_template, request, session,
 from config import INDIAN_STATES
 from database import get_all_categories, get_conn, get_setting, get_settings, log_audit, now_iso, set_setting
 from services.formatting import get_financial_year, percent_to_bps
-from services.security import hash_password, login_required, save_logo_upload, verify_password
+from services.security import admin_required, hash_password, save_logo_upload, verify_password
 
 settings_bp = Blueprint("settings", __name__)
 
 
 @settings_bp.route("/settings", methods=["GET"])
-@login_required
+@admin_required
 def index():
     with get_conn() as conn:
         settings = get_settings(conn)
         categories = get_all_categories(conn)
         user = conn.execute(
-            "SELECT id, username, display_name FROM users WHERE id = ?",
+            "SELECT id, username, display_name, role FROM users WHERE id = ?",
             (session["user_id"],),
         ).fetchone()
+        all_users = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, username, display_name, role, is_active, created_at FROM users ORDER BY id ASC"
+            ).fetchall()
+        ]
     return render_template(
         "settings.html",
         settings=settings,
         states=INDIAN_STATES,
         categories=categories,
         user=dict(user) if user else {},
+        all_users=all_users,
     )
 
 
 @settings_bp.route("/settings/shop", methods=["POST"])
-@login_required
+@admin_required
 def save_shop():
     fields = [
         "shop_name", "shop_tagline", "shop_address", "shop_city", "shop_state",
@@ -68,7 +75,7 @@ def save_shop():
 
 
 @settings_bp.route("/settings/billing", methods=["POST"])
-@login_required
+@admin_required
 def save_billing():
     try:
         prefix = request.form.get("invoice_prefix", "JD").strip().upper() or "JD"
@@ -136,7 +143,7 @@ def save_billing():
 
 
 @settings_bp.route("/settings/category", methods=["POST"])
-@login_required
+@admin_required
 def add_category():
     name = request.form.get("category_name", "").strip()
     if not name:
@@ -156,7 +163,7 @@ def add_category():
 
 
 @settings_bp.route("/settings/password", methods=["POST"])
-@login_required
+@admin_required
 def change_password():
     current_pw = request.form.get("current_password", "")
     new_pw = request.form.get("new_password", "")
@@ -182,4 +189,108 @@ def change_password():
         )
         log_audit(conn, "change_password", "user", user["id"], "Password updated")
     flash("Application password updated successfully.", "success")
+    return redirect(url_for("settings.index"))
+
+
+@settings_bp.route("/settings/users/create", methods=["POST"])
+@admin_required
+def create_user():
+    import sqlite3
+
+    username = request.form.get("username", "").strip().lower()
+    display_name = request.form.get("display_name", "").strip()
+    role = request.form.get("role", "staff").strip().lower()
+    password = request.form.get("password", "")
+
+    if role not in ("admin", "staff"):
+        role = "staff"
+    if not username or len(username) < 2 or " " in username:
+        flash("Username must be at least 2 characters with no spaces.", "error")
+        return redirect(url_for("settings.index"))
+    if not display_name:
+        display_name = username.title()
+    if len(password) < 6:
+        flash("Password must be at least 6 characters.", "error")
+        return redirect(url_for("settings.index"))
+
+    now = now_iso()
+    try:
+        with get_conn() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO users (username, display_name, password_hash, role, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?)
+                """,
+                (username, display_name, hash_password(password), role, now, now),
+            )
+            log_audit(conn, "create_user", "user", cur.lastrowid, f"Created {role} user '{username}'")
+        flash(f"User '{username}' ({role.title()}) created.", "success")
+    except sqlite3.IntegrityError:
+        flash(f"Username '{username}' already exists.", "error")
+    return redirect(url_for("settings.index"))
+
+
+@settings_bp.route("/settings/users/<int:user_id>/toggle-active", methods=["POST"])
+@admin_required
+def toggle_user_active(user_id: int):
+    if user_id == session.get("user_id"):
+        flash("You cannot disable your own account while logged in.", "error")
+        return redirect(url_for("settings.index"))
+    with get_conn() as conn:
+        row = conn.execute("SELECT username, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            flash("User not found.", "error")
+            return redirect(url_for("settings.index"))
+        new_active = 0 if row["is_active"] else 1
+        conn.execute(
+            "UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?",
+            (new_active, now_iso(), user_id),
+        )
+        log_audit(conn, "toggle_user", "user", user_id, f"Set '{row['username']}' active={new_active}")
+    flash(f"User '{row['username']}' {'enabled' if new_active else 'disabled'}.", "success")
+    return redirect(url_for("settings.index"))
+
+
+@settings_bp.route("/settings/users/<int:user_id>/toggle-role", methods=["POST"])
+@admin_required
+def toggle_user_role(user_id: int):
+    if user_id == session.get("user_id"):
+        flash("You cannot change your own role while logged in.", "error")
+        return redirect(url_for("settings.index"))
+    with get_conn() as conn:
+        row = conn.execute("SELECT username, role FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            flash("User not found.", "error")
+            return redirect(url_for("settings.index"))
+        if row["role"] == "owner":
+            flash("The primary owner account role cannot be changed.", "error")
+            return redirect(url_for("settings.index"))
+        new_role = "staff" if row["role"] == "admin" else "admin"
+        conn.execute(
+            "UPDATE users SET role = ?, updated_at = ? WHERE id = ?",
+            (new_role, now_iso(), user_id),
+        )
+        log_audit(conn, "change_user_role", "user", user_id, f"Set '{row['username']}' role={new_role}")
+    flash(f"User '{row['username']}' is now {new_role.title()}.", "success")
+    return redirect(url_for("settings.index"))
+
+
+@settings_bp.route("/settings/users/<int:user_id>/reset-password", methods=["POST"])
+@admin_required
+def reset_user_password(user_id: int):
+    new_pw = request.form.get("new_password", "")
+    if len(new_pw) < 6:
+        flash("Password must be at least 6 characters.", "error")
+        return redirect(url_for("settings.index"))
+    with get_conn() as conn:
+        row = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            flash("User not found.", "error")
+            return redirect(url_for("settings.index"))
+        conn.execute(
+            "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+            (hash_password(new_pw), now_iso(), user_id),
+        )
+        log_audit(conn, "reset_user_password", "user", user_id, f"Password reset for '{row['username']}'")
+    flash(f"Password reset for '{row['username']}'.", "success")
     return redirect(url_for("settings.index"))

@@ -6,7 +6,7 @@ from flask import Blueprint, flash, redirect, render_template, request, send_fro
 
 from config import INDIAN_STATES, UPLOADS_DIR
 from database import get_conn, get_settings, log_audit, now_iso, set_setting
-from services.security import hash_password, save_logo_upload, verify_password
+from services.security import hash_password, is_admin_role, save_logo_upload, verify_password
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -68,7 +68,7 @@ def setup():
                     """,
                     (username, display_name, hash_password(password), now, now),
                 )
-                user = conn.execute("SELECT id, display_name, username FROM users WHERE username = ?", (username,)).fetchone()
+                user = conn.execute("SELECT id, display_name, username, role FROM users WHERE username = ?", (username,)).fetchone()
                 set_setting(conn, "shop_name", shop_name)
                 set_setting(conn, "shop_phone", shop_phone)
                 set_setting(conn, "shop_address", shop_address)
@@ -84,10 +84,9 @@ def setup():
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["display_name"] = user["display_name"]
+            session["role"] = user["role"]
             flash("Welcome to JewelDesk! Your shop has been set up.", "success")
             return redirect(url_for("dashboard.index"))
-
-    return render_template("setup.html", states=INDIAN_STATES, form=request.form)
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
@@ -95,7 +94,8 @@ def login():
     if not has_any_user():
         return redirect(url_for("auth.setup"))
     if session.get("user_id"):
-        return redirect(url_for("dashboard.index"))
+        target = "dashboard.index" if is_admin_role(session.get("role")) else "billing.index"
+        return redirect(url_for(target))
 
     with get_conn() as conn:
         settings = get_settings(conn)
@@ -105,20 +105,25 @@ def login():
         password = request.form.get("password", "")
         with get_conn() as conn:
             user = conn.execute(
-                "SELECT id, username, display_name, password_hash FROM users WHERE username = ?",
+                "SELECT id, username, display_name, password_hash, role, is_active FROM users WHERE username = ?",
                 (username,),
             ).fetchone()
             if user and verify_password(user["password_hash"], password):
+                if not user["is_active"]:
+                    flash("This user account has been disabled. Contact the Admin.", "error")
+                    return render_template("login.html", shop_settings=settings)
                 log_audit(conn, "login", "user", user["id"], f"User '{username}' logged in")
                 session.clear()
                 session.permanent = True
                 session["user_id"] = user["id"]
                 session["username"] = user["username"]
                 session["display_name"] = user["display_name"]
+                session["role"] = user["role"]
                 next_url = request.args.get("next", "")
                 if next_url and next_url.startswith("/") and not next_url.startswith("//"):
                     return redirect(next_url)
-                return redirect(url_for("dashboard.index"))
+                target = "dashboard.index" if is_admin_role(user["role"]) else "billing.index"
+                return redirect(url_for(target))
         flash("Invalid username or password.", "error")
 
     return render_template("login.html", shop_settings=settings)

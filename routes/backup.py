@@ -9,13 +9,13 @@ from flask import Blueprint, flash, redirect, render_template, request, send_fil
 
 from database import get_conn, get_settings
 from services.backup_service import create_backup, resolve_backup_dir, restore_from_backup, validate_backup_file
-from services.security import login_required
+from services.security import admin_required
 
 backup_bp = Blueprint("backup", __name__)
 
 
 @backup_bp.route("/backup", methods=["GET"])
-@login_required
+@admin_required
 def index():
     with get_conn() as conn:
         settings = get_settings(conn)
@@ -42,7 +42,7 @@ def index():
 
 
 @backup_bp.route("/backup/create", methods=["POST"])
-@login_required
+@admin_required
 def create():
     notes = request.form.get("notes", "Manual backup").strip()
     try:
@@ -54,7 +54,7 @@ def create():
 
 
 @backup_bp.route("/backup/<int:backup_id>/download", methods=["GET"])
-@login_required
+@admin_required
 def download(backup_id: int):
     with get_conn() as conn:
         row = conn.execute("SELECT filename, filepath FROM backup_logs WHERE id = ?", (backup_id,)).fetchone()
@@ -69,7 +69,7 @@ def download(backup_id: int):
 
 
 @backup_bp.route("/backup/restore", methods=["POST"])
-@login_required
+@admin_required
 def restore():
     confirm = request.form.get("confirm_restore") == "yes"
     if not confirm:

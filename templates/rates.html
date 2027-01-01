@@ -12,6 +12,7 @@
 </div>
 {% endif %}
 
+{% if is_admin %}
 <div class="grid-main-side mb-20">
   <div class="card">
     <div class="card-header">
@@ -160,6 +161,33 @@
     </div>
   </div>
 </div>
+{% else %}
+<div class="card mb-20">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Current Metal Rates</h2>
+      <p class="card-subtitle">Read-only view for Staff accounts. Ask an Admin to update daily metal rates.</p>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Metal</th><th>Purity</th><th class="num">Rate / Gram</th><th>Effective Date</th></tr></thead>
+      <tbody>
+        {% for r in latest_rates %}
+        <tr>
+          <td>{{ r.metal_type }}</td>
+          <td class="fw-700">{{ r.purity }}</td>
+          <td class="num fw-700">{{ r.rate_paise_per_gram | inr }}/g</td>
+          <td class="muted">{{ r.effective_date | date_in }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="muted">No metal rates set yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 
 <div class="card">
   <div class="card-header">

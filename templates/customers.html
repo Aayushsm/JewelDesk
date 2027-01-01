@@ -173,12 +173,14 @@
             <td>{{ c.last_purchase_date | date_in if c.last_purchase_date else '—' }}</td>
             <td class="center" style="white-space:nowrap;">
               <a href="{{ url_for('customers.detail', customer_id=c.id) }}" class="btn btn-outline btn-sm">Ledger</a>
+              {% if is_admin %}
               <form method="post" action="{{ url_for('customers.toggle_archive', customer_id=c.id) }}" style="display:inline;"
                     data-confirm="{{ 'Restore this customer?' if show_archived else 'Archive this customer? Historical invoices will remain intact.' }}">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="{{ 'restore' if show_archived else 'archive' }}">
                 <button type="submit" class="btn btn-outline btn-sm">{{ 'Restore' if show_archived else 'Archive' }}</button>
               </form>
+              {% endif %}
             </td>
           </tr>
           {% endfor %}

@@ -8,9 +8,9 @@ from flask import Blueprint, flash, jsonify, redirect, render_template, request,
 
 from database import get_all_categories, get_conn, log_audit, now_iso
 from services.formatting import grams_to_mg, percent_to_bps, rupees_to_paise
-from services.inventory_service import get_inventory_summary
+from services.inventory_service import generate_tag_number, get_inventory_summary
 from services.rate_service import get_all_purities
-from services.security import login_required
+from services.security import admin_required, login_required
 
 inventory_bp = Blueprint("inventory", __name__)
 
@@ -60,6 +60,10 @@ def index():
             ).fetchall()
         ]
 
+        pending_stock_count = int(
+            conn.execute("SELECT COUNT(*) AS cnt FROM pending_stock_items WHERE status = 'pending'").fetchone()["cnt"]
+        )
+
     return render_template(
         "inventory.html",
         items=items,
@@ -67,12 +71,13 @@ def index():
         categories=categories,
         purities=purities,
         movements=movements,
+        pending_stock_count=pending_stock_count,
         filters={"q": q, "status": status_filter, "metal": metal_filter},
     )
 
 
 @inventory_bp.route("/inventory/save", methods=["POST"])
-@login_required
+@admin_required
 def save():
     item_id = request.form.get("item_id", "").strip()
     tag_number = request.form.get("tag_number", "").strip().upper()
@@ -86,8 +91,8 @@ def save():
     notes = request.form.get("notes", "").strip()
     making_type = request.form.get("default_making_type", "per_gram").strip()
 
-    if not tag_number or not product_name:
-        flash("Tag number and product name are required.", "error")
+    if not product_name:
+        flash("Product name is required.", "error")
         return redirect(url_for("inventory.index"))
 
     try:
@@ -106,6 +111,15 @@ def save():
 
         now = now_iso()
         with get_conn() as conn:
+            if not tag_number:
+                if item_id:
+                    existing_tag = conn.execute(
+                        "SELECT tag_number FROM inventory_items WHERE id = ?",
+                        (int(item_id),),
+                    ).fetchone()
+                    tag_number = existing_tag["tag_number"] if existing_tag else generate_tag_number(conn, category, product_name)
+                else:
+                    tag_number = generate_tag_number(conn, category, product_name)
             if item_id:
                 status = "available" if avail_qty > 0 else "sold"
                 conn.execute(
@@ -166,7 +180,7 @@ def save():
 
 
 @inventory_bp.route("/inventory/<int:item_id>/archive", methods=["POST"])
-@login_required
+@admin_required
 def archive(item_id: int):
     with get_conn() as conn:
         conn.execute(
@@ -209,3 +223,13 @@ def api_search():
                 """
             ).fetchall()
     return jsonify({"items": [dict(r) for r in rows]})
+
+
+@inventory_bp.route("/api/inventory/next-tag")
+@login_required
+def api_next_tag():
+    category = request.args.get("category", "").strip()
+    product_name = request.args.get("product_name", "").strip()
+    with get_conn() as conn:
+        tag = generate_tag_number(conn, category=category, product_name=product_name)
+    return jsonify({"tag_number": tag})

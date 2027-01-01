@@ -162,5 +162,120 @@
       </form>
     </div>
   </div>
+
+  <!-- Staff & User Access Management -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">User Access (Admin &amp; Staff)</h2>
+        <p class="card-subtitle"><strong>Admin</strong> has full access (Dashboard, Reports, Backups, Settings, Rate updates, Cancel bills). <strong>Staff</strong> can access Billing, Invoices (view/print), Customers, Inventory (view), Tags, Metal Rates (view), and Payments.</p>
+      </div>
+    </div>
+    <div class="card-pad">
+      <div class="table-wrap mb-16">
+        <table>
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Display Name</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in all_users %}
+            <tr>
+              <td class="fw-600">{{ u.username }}{% if u.id == user.id %} <span class="badge badge-neutral" style="margin-left:4px;">You</span>{% endif %}</td>
+              <td>{{ u.display_name }}</td>
+              <td>
+                {% if u.role in ('owner', 'admin') %}
+                  <span class="badge badge-gold">{{ 'Owner (Admin)' if u.role == 'owner' else 'Admin' }}</span>
+                {% else %}
+                  <span class="badge badge-neutral">Staff</span>
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge badge-{{ 'available' if u.is_active else 'cancelled' }}">{{ 'Active' if u.is_active else 'Disabled' }}</span>
+              </td>
+              <td style="text-align:right; white-space:nowrap;">
+                <div style="display:inline-flex; align-items:center; gap:6px;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="openResetPw({{ u.id }}, '{{ u.username }}')">Reset Password</button>
+                  {% if u.id != user.id and u.role != 'owner' %}
+                  <form method="post" action="{{ url_for('settings.toggle_user_role', user_id=u.id) }}" style="display:inline;">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-outline btn-sm">{{ 'Make Staff' if u.role == 'admin' else 'Make Admin' }}</button>
+                  </form>
+                  {% endif %}
+                  {% if u.id != user.id %}
+                  <form method="post" action="{{ url_for('settings.toggle_user_active', user_id=u.id) }}" style="display:inline;">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn {{ 'btn-danger-outline' if u.is_active else 'btn-outline' }} btn-sm">{{ 'Disable' if u.is_active else 'Enable' }}</button>
+                  </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="border-top:1px solid var(--border); padding-top:16px;">
+        <h3 style="margin:0 0 10px; font-size:14px; color:var(--emerald);">Add New User</h3>
+        <form method="post" action="{{ url_for('settings.create_user') }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <div class="form-grid-4" style="align-items:end;">
+            <div class="field"><label>Username *</label><input name="username" required placeholder="e.g. rahul" minlength="2" style="height:38px;"></div>
+            <div class="field"><label>Display Name *</label><input name="display_name" required placeholder="e.g. Rahul Counter" style="height:38px;"></div>
+            <div class="field">
+              <label>Access Role</label>
+              <select name="role" style="height:38px;">
+                <option value="staff">Staff (Limited)</option>
+                <option value="admin">Admin (Full Access)</option>
+              </select>
+            </div>
+            <div class="field"><label>Password (min 6) *</label><input type="password" name="password" required minlength="6" style="height:38px;"></div>
+          </div>
+          <div class="mt-12" style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Create User</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 </div>
+
+<!-- Reset User Password Modal -->
+<div class="modal-backdrop" id="resetPwModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Reset Password — <span id="resetPwUser"></span></h3>
+      <button type="button" class="toast-close" onclick="JewelDesk.closeModal('resetPwModal')" style="font-size:20px;">&times;</button>
+    </div>
+    <form method="post" id="resetPwForm">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-body">
+        <div class="field">
+          <label>New Password (min 6 characters) *</label>
+          <input type="password" name="new_password" required minlength="6">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" onclick="JewelDesk.closeModal('resetPwModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Password</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function openResetPw(id, username) {
+    document.getElementById("resetPwUser").textContent = username;
+    document.getElementById("resetPwForm").action = `/settings/users/${id}/reset-password`;
+    JewelDesk.openModal("resetPwModal");
+  }
+</script>
 {% endblock %}
