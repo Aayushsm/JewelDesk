@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
+import sys
+import traceback
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 
@@ -133,4 +136,18 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(host=HOST, port=PORT, debug=False, use_reloader=False)
+    if sys.stdout is None or sys.stderr is None:
+        try:
+            LOGS_DIR.mkdir(parents=True, exist_ok=True)
+            _stream = open(LOGS_DIR / "server_stdio.log", "a", encoding="utf-8", errors="replace", buffering=1)
+        except OSError:
+            _stream = open(os.devnull, "w", encoding="utf-8")
+        if sys.stdout is None:
+            sys.stdout = _stream
+        if sys.stderr is None:
+            sys.stderr = _stream
+    try:
+        app.run(host=HOST, port=PORT, debug=False, use_reloader=False)
+    except Exception:
+        app.logger.critical("Fatal server startup error:\n%s", traceback.format_exc())
+        raise
