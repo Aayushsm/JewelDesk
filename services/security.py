@@ -61,11 +61,13 @@ def is_admin_role(role: str | None) -> bool:
 
 
 def current_user_role() -> str:
+    if not session.get("user_id"):
+        return ""
     return (session.get("role") or "staff").lower()
 
 
 def is_admin() -> bool:
-    return is_admin_role(session.get("role"))
+    return bool(session.get("user_id")) and is_admin_role(session.get("role"))
 
 
 def _sync_session_user():

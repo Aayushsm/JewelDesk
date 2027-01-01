@@ -81,8 +81,8 @@
 
       <div class="sidebar-footer">
         <div class="sidebar-user">
-          <span>{{ current_user_name or 'Owner' }}</span>
-          <span class="offline-pill">{{ 'Admin' if is_admin else 'Staff' }}</span>
+          <span>{{ current_user_name or 'Guest' }}</span>
+          <span class="offline-pill">{{ 'Admin' if is_admin else ('Staff' if current_user_role == 'staff' else 'Offline') }}</span>
         </div>
         <form method="post" action="{{ url_for('auth.logout') }}">
           <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">

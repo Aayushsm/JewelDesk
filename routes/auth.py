@@ -88,6 +88,8 @@ def setup():
             flash("Welcome to JewelDesk! Your shop has been set up.", "success")
             return redirect(url_for("dashboard.index"))
 
+    return render_template("setup.html", states=INDIAN_STATES, form=request.form)
+
 
 @auth_bp.route("/login", methods=["GET", "POST"])
 def login():

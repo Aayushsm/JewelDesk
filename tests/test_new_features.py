@@ -655,6 +655,42 @@ class TestNewFeaturesIntegration(unittest.TestCase):
         self.assertIn(b"Send on WhatsApp", pr.data)
         self.assertIn(b"Priya%20Nair", pr.data)
 
+    def test_first_launch_setup_renders_and_creates_owner(self):
+        # Simulate fresh install with zero users
+        with database.get_conn(self.db_path) as conn:
+            conn.execute("DELETE FROM users")
+
+        # Hitting / or /login redirects to /setup, and GET /setup returns 200 (never 500)
+        r_root = self.client.get("/", follow_redirects=True)
+        self.assertEqual(r_root.status_code, 200)
+        self.assertIn(b"First-Time Setup", r_root.data)
+
+        r_setup = self.client.get("/setup")
+        self.assertEqual(r_setup.status_code, 200)
+
+        # Complete setup and verify owner lands on dashboard with Admin role
+        tok = self._csrf()
+        r_post = self.client.post(
+            "/setup",
+            data={
+                "_csrf_token": tok,
+                "shop_name": "Fresh Shop",
+                "shop_phone": "9999999999",
+                "shop_address": "Main Rd",
+                "shop_state": "Maharashtra",
+                "invoice_prefix": "FS",
+                "display_name": "Owner",
+                "username": "owner1",
+                "password": "password123",
+                "confirm_password": "password123",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_post.status_code, 302)
+        self.assertTrue(r_post.location.endswith("/"))
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess.get("role"), "owner")
+
 
 if __name__ == "__main__":
     unittest.main()
